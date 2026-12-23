@@ -123,7 +123,9 @@ dialog::backdrop { background:#142f26a6 }
   .table[data-view=lobby] .room-card > .ornament { flex:none }
   .table[data-view=lobby] .card-inner,#screen-lobby { display:flex; flex-direction:column; min-height:0 }
   .lobby-summary,.lobby-actions,.player-heading { flex:none }
-  .lobby-players { display:flex; flex-direction:column; min-height:0 }
+  /* In the vertical layout, size the heading and list as siblings of the actions.
+     A zero-height wrapper used to let the actions paint over the list. */
+  .lobby-players { display:contents }
   #player-list { overflow-y:auto; min-height:3rem; overscroll-behavior-y:contain; scrollbar-color:#83977c transparent }
 }
 #player-list:focus-visible { outline-offset:0 }
@@ -161,6 +163,15 @@ dialog::backdrop { background:#142f26a6 }
   .play-surface { padding:14px }
   .card-inner { padding:18px }
 }
+/* Short desktop windows retain the poster. Share one line between the two
+   actions so that a full visible roster row doesn't push the buttons away. */
+@media(min-width:761px) and (31rem < height <= 36rem) {
+  .lobby-summary .intro { margin:6px 0 10px }
+  .lobby-actions { display:flex; flex-wrap:wrap; align-items:center; gap:0 8px }
+  .lobby-actions .waiting { width:100%; margin:8px 0 }
+  .lobby-actions .btn { flex:1; width:auto }
+  .lobby-actions .leave { margin:0 }
+}
 /* In phone landscape put actions next to, rather than below, the roster.
    For the forms the right column is the input area; DOM/tab order is unchanged. */
 @media (min-width:34rem) and (max-height:31rem) {
@@ -186,7 +197,7 @@ dialog::backdrop { background:#142f26a6 }
     grid-template-rows:minmax(0,1fr) auto; gap:8px 16px;
   }
   .lobby-summary { grid-area:summary }
-  .lobby-players { grid-area:players }
+  .lobby-players { grid-area:players; display:flex; flex-direction:column; min-height:0 }
   .lobby-actions { grid-area:actions; display:flex; gap:12px; align-items:center; border-top:1px solid var(--line); padding-top:5px }
   .lobby-actions .btn { flex:none; width:auto }
   .lobby-actions .leave { flex:none; align-self:center }

@@ -98,6 +98,35 @@ async function assertLobby(page, names) {
   }
 }
 
+// A row can have the right coordinates yet be covered by the actions panel.
+// Use the real hit target, then wheel and keyboard input against a populated list.
+async function usableRoster(page) {
+  const roster = page.locator("#player-list");
+  await roster.focus();
+  // Cancel any native scrolling left by a previous viewport before testing wheel input.
+  await roster.evaluate(el => el.scrollTo({top:0, behavior:"instant"}));
+  async function rowPoint(row) {
+    const point = await row.evaluate(el => {
+      const row = el.getBoundingClientRect(), list = el.parentElement.getBoundingClientRect();
+      const top = Math.max(row.top, list.top, 0), bottom = Math.min(row.bottom, list.bottom, innerHeight);
+      const x = row.left + row.width / 2, y = (top + bottom) / 2;
+      return top < bottom && el.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
+    });
+    assert.ok(point, `Roster row is covered at ${JSON.stringify(page.viewportSize())}: ${await row.innerText()}`);
+    return point;
+  }
+  const first = await rowPoint(roster.locator("li").first());
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.wheel(0, 24);
+  await page.waitForFunction(() => document.getElementById("player-list").scrollTop > 0);
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => {
+    const el = document.getElementById("player-list");
+    return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  await rowPoint(roster.locator("li").last());
+}
+
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({
@@ -252,6 +281,14 @@ async function main() {
       await full.setViewportSize({width:w,height:h});
       await fits(full, "lobby");
     }
+    // Include both sides of the short landscape/desktop layout switch, plus narrow portrait.
+    for (const [width, height] of [[800, 500], [761, 497], [960, 520], [800, 533],
+      [960, 540], [800, 496], [360, 500]]) {
+      await full.setViewportSize({width, height});
+      await usableRoster(full);
+      await fits(full, "lobby");
+    }
+    console.log("PASS short full lobbies: visible first/last rows, wheel, keyboard and actions");
     await full.setViewportSize({width:360,height:640});
     await full.locator("#copy-code").click();
     await full.locator("#copy-status").getByText("Код скопирован.").waitFor();
