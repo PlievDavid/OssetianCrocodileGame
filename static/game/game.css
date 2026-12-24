@@ -116,3 +116,82 @@ dialog::backdrop { background:#142f26a6 }
 @media(prefers-reduced-motion:no-preference) { [data-screen]:not([hidden]) { animation:appear .2s ease-out } @keyframes appear { from { opacity:.5; transform:translateY(2px) } to { opacity:1; transform:none } } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important } }
 .action-status { margin:0 0 12px; font-size:.85rem; color:#416148; font-weight:700 }
+
+/* C3: match screen, answer chat, hints and results */
+.table[data-view="game"],.table[data-view="results"] { grid-template-columns:minmax(190px,.48fr) minmax(0,1.52fr) }
+.table[data-view="game"] .room-card,.table[data-view="results"] .room-card { max-width:none }
+.game-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:14px }
+.game-head h2 { overflow-wrap:anywhere }
+.game-head .intro { margin:6px 0 0; max-width:52ch }
+.timer { flex:none; min-width:92px; padding:9px 12px; text-align:center; border:2px solid var(--ink); border-radius:14px; background:#e7efda; box-shadow:0 3px 0 #27463222 }
+.timer strong { display:block; font:900 2rem/1 "Trebuchet MS",sans-serif; letter-spacing:-.04em }
+.timer small { display:block; margin-top:3px; font-size:.7rem; color:#4b614b; font-weight:700 }
+.timer.urgent { background:#f9e0ce; border-color:#a24c39 }
+.game-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(180px,.65fr); gap:16px; align-items:start }
+.game-main,.game-side { min-width:0; display:grid; gap:12px }
+.game-panel { border:1.5px solid #c0cbb2; background:#f8f7e9; border-radius:14px; padding:13px 14px }
+.game-panel h3 { margin-bottom:5px }
+.canvas-placeholder { display:grid; place-items:center; align-content:center; gap:6px; min-height:210px; aspect-ratio:16/9; padding:18px; text-align:center; border:2px dashed #8d9f7e; border-radius:16px; background:repeating-linear-gradient(135deg,#fffdf4 0 16px,#f3f1df 16px 17px); color:#405a43 }
+.canvas-placeholder span { font-weight:850; font-size:1.06rem }
+.canvas-placeholder small { color:#60715d }
+.word-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px }
+.word-option { min-height:52px; padding:9px 8px; border:1.7px solid #416c48; border-radius:12px; background:#fffef7; color:var(--ink); font-weight:850; font-size:1rem; box-shadow:0 2px 0 #27463233; overflow-wrap:anywhere }
+.word-option:not(:disabled):hover { background:#f4e4a9 }
+.word-option:disabled { opacity:.6; cursor:not-allowed }
+.word-option.chosen { background:var(--gold) }
+.word-current small { display:block; font-size:.72rem; font-weight:750; color:#556c4b; text-transform:uppercase; letter-spacing:.08em }
+.word-current strong { display:block; margin-top:4px; font:900 2rem/1.1 "Trebuchet MS",sans-serif; overflow-wrap:anywhere }
+.guess-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:stretch; margin-top:7px }
+.guess-row .input-wrap { margin-top:0 }
+.guess-row .btn { width:auto; min-width:118px; flex:none; padding-inline:15px }
+.guess-row .btn .icon:last-child { width:18px }
+.hints-row { margin-top:4px }
+.hints-row .btn { width:auto; min-height:40px; margin-top:0; padding:7px 12px; font-size:.87rem }
+.hint-list { list-style:none; padding:0; margin:9px 0 0; display:grid; gap:5px }
+.hint-item { display:flex; gap:6px; padding:6px 9px; border-radius:9px; background:#e7efda; font-size:.85rem }
+.hint-item b { color:#416148 }
+.score-list { list-style:none; padding:0; margin:0; display:grid; gap:4px }
+.score-row { display:flex; align-items:center; gap:8px; min-width:0; padding:5px 0; border-bottom:1px solid #e4e4d3; font-size:.9rem; font-weight:650 }
+.score-row .player-name { flex:1 }
+.score-row .avatar { width:28px; height:28px; font-size:.84rem }
+.score-value { min-width:24px; text-align:right; font-size:1rem; font-weight:900 }
+.artist-mark,.winner-mark { font-size:.66rem; padding:2px 6px; border-radius:6px; white-space:nowrap }
+.artist-mark { background:#dce9ce; color:#35533a }
+.winner-mark { background:#f9e3a6; color:#5b4820 }
+.score-row.winner { background:#fff6d9; border-radius:8px; padding:5px 6px }
+.chat-log { list-style:none; padding:0; margin:0; display:grid; gap:5px; max-height:210px; overflow-y:auto; font-size:.84rem; align-content:start }
+.chat-line { padding:5px 8px; border-radius:9px; overflow-wrap:anywhere }
+.chat-line.system { background:#eef0e1; color:#4b614b }
+.chat-line.guess { background:#fffef7; border:1px solid #d5d7be }
+.chat-line.correct { background:#dce9ce; color:#24462d; font-weight:750 }
+.results-list { margin:14px 0; font-size:.96rem }
+.results-list .score-row { padding:8px 4px }
+#rematch { margin-top:4px }
+#rematch-hint:empty { display:none }
+@media(max-width:960px) {
+  .table[data-view="game"],.table[data-view="results"] { grid-template-columns:minmax(160px,.42fr) minmax(0,1.58fr) }
+  .game-layout { grid-template-columns:1fr }
+}
+@media(max-width:760px) {
+  .table[data-view="game"],.table[data-view="results"] { grid-template-columns:1fr }
+  .game-head { gap:9px; margin-bottom:10px }
+  .timer { min-width:77px; padding:7px 9px }
+  .timer strong { font-size:1.65rem }
+  .word-options { grid-template-columns:1fr }
+  .guess-row { grid-template-columns:1fr }
+  .guess-row .btn { width:100% }
+  .canvas-placeholder { min-height:150px; aspect-ratio:auto }
+  .chat-log { max-height:150px }
+}
+
+/* C5: portal result and guest login after the match */
+.portal-result { margin:0 0 12px; padding:12px 14px; border:1.5px solid #c0cbb2; border-radius:14px; background:#f8f7e9 }
+.portal-result h3 { margin-bottom:5px }
+.portal-result p { font-size:.86rem }
+.portal-result form { margin-top:10px }
+.portal-result label { display:block; margin-top:9px }
+.portal-result .input-wrap { margin-top:4px }
+.portal-result .notice { margin:10px 0 0 }
+.portal-result a { color:#285f49; font-weight:750 }
+.portal-result .btn { margin-top:11px }
+.portal-result .field-hint { margin:4px 0 2px }

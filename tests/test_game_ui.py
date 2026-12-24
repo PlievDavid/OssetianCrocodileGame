@@ -38,9 +38,9 @@ class GamePageTests(unittest.TestCase):
             el["data-screen"]: el for el in self.page.nodes("section")
             if "data-screen" in el
         }
-        self.assertEqual(set(screens), {"home", "create", "join", "lobby"})
+        self.assertEqual(set(screens), {"home", "create", "join", "lobby", "game", "results"})
         self.assertNotIn("hidden", screens["home"])
-        for key in ("create", "join", "lobby"):
+        for key in ("create", "join", "lobby", "game", "results"):
             self.assertIn("hidden", screens[key])
         ids = [e["id"] for _, e in self.page.elements if "id" in e]
         self.assertEqual(len(ids), len(set(ids)))
@@ -78,6 +78,18 @@ class GamePageTests(unittest.TestCase):
                 if node.tag.endswith("}symbol")
             }
         self.assertTrue(all(urlsplit(e["href"]).fragment in symbols for e in uses))
+
+    def test_game_screen_exposes_choice_timer_hints_chat_scores_and_rematch(self):
+        ids = {e["id"] for _, e in self.page.elements if "id" in e}
+        for element_id in (
+            "choice-panel", "word-options", "artist-word", "timer",
+            "guess-form", "guess-input", "request-hint", "hint-list",
+            "score-list", "chat-log", "results-list", "rematch",
+            "portal-result", "portal-login-form", "portal-login",
+            "portal-password", "portal-result-status", "retry-result",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(element_id, ids)
 
     def test_no_fake_players_controls_or_start_action_before_a3(self):
         buttons = {b["id"]: b for b in self.page.nodes("button") if "id" in b}

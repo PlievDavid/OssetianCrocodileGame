@@ -11,6 +11,12 @@
   let screen = "home", socket = null, online = false;
   let playerId = null, room = null, pending = null;
   let topics = null, fetching = null, selectedTopic = null, bannerKind = "";
+  let round = null, wordOptions = null, chosenWord = null, selfGuessedRound = null;
+  let hintsLeft = 3, hints = [], guessFeedback = "";
+  let chatMessages = [], gameOver = null, phaseClock = null;
+  const portalHistory = new Map();
+  let lastSavedResult = null;
+  let portalProfile = null, portalResultState = null, portalLoginError = "";
 
   function icon(name) {
     const ns = "http://www.w3.org/2000/svg";
@@ -34,12 +40,17 @@
       }
     }
     syncButtons();
+    updateTimer();
+    renderPortalResult();
   }
+  function currentRoundId() { return round?.roundId || room?.roundId || null; }
+  function currentPhase() { return room?.status === "playing" ? (room.phase || round?.phase || null) : null; }
+  function isArtist() { return Boolean(room && playerId && room.artistId === playerId); }
   function syncButtons() {
     const locked = Boolean(pending);
     byId("create-submit").disabled = !online || locked || !selectedTopic || screen !== "create";
     byId("join-submit").disabled = !online || locked;
-    byId("leave-room").disabled = !online || locked;
+    document.querySelectorAll("[data-leave]").forEach((b) => { b.disabled = !online || locked; });
     document.querySelectorAll("[data-back]").forEach((b) => { b.disabled = locked; });
     byId("topics").disabled = locked;
     const status = byId("action-status");
@@ -48,6 +59,33 @@
       status.textContent = msg.busy?.[pending?.event] || "";
     }
     document.querySelector(".room-card").setAttribute("aria-busy", String(locked));
+
+    const start = byId("start-game");
+    start.hidden = !room || room.hostId !== playerId || screen !== "lobby";
+    start.disabled = !online || locked || !room || room.players.length < 3
+      || room.status !== "lobby" || screen !== "lobby";
+
+    const rematch = byId("rematch");
+    if (rematch) {
+      rematch.hidden = !room || room.hostId !== playerId;
+      rematch.disabled = !online || locked || !room || room.players.length < 3;
+    }
+
+    const phase = currentPhase();
+    const open = !phaseExpired();
+    const canType = Boolean(online && open && room?.status === "playing"
+      && phase === "guessing" && !isArtist() && selfGuessedRound !== currentRoundId());
+    const guessInput = byId("guess-input");
+    // Disabling a focused input blurs it and dismisses a phone's keyboard.
+    // While an ACK is pending keep typing available, but don't submit twice.
+    if (guessInput) guessInput.disabled = !canType;
+    byId("guess-submit").disabled = !canType || locked || !guessInput?.value.trim();
+    byId("request-hint").disabled = !canType || locked || hintsLeft <= 0;
+    document.querySelectorAll("#word-options button").forEach((b) => {
+      b.disabled = !online || locked || !open || phase !== "choosing";
+    });
+    byId("portal-login-submit").disabled = !online || locked;
+    byId("retry-result").disabled = !online || locked;
   }
   function setConnection(status, label) {
     online = status === "online";
@@ -55,7 +93,99 @@
     byId("connection").querySelector("span").textContent = label;
     syncButtons();
   }
+  const portalKey = "rudz.game.crocodile.portal.v1";
+  let portalTicket = document.body.dataset.portalTicket || "";
+  if (portalTicket) {
+    // Replace the portal query string, but retain the launch across a refresh of this tab.
+    try { sessionStorage.setItem(portalKey, portalTicket); } catch { /* still works until reload */ }
+    history.replaceState(null, "", document.body.dataset.gameHome);
+    delete document.body.dataset.portalTicket;
+  } else {
+    try { portalTicket = sessionStorage.getItem(portalKey) || ""; } catch { /* ordinary guest */ }
+  }
+  function showPortal(profile) {
+    portalProfile = profile;
+    const hint = byId("name-hint");
+    const wasPortalName = nameField.readOnly;
+    nameField.readOnly = profile.state === "player";
+    if (nameField.readOnly) {
+      nameField.value = [...profile.name].slice(0, 32).join("");
+      nameField.title = profile.name;
+      hint.textContent = "Баллы на Рудзынге: " + profile.points;
+    } else {
+      if (wasPortalName) nameField.value = "";
+      nameField.removeAttribute("title");
+      hint.textContent = profile.state === "guest" ? "Гость · без рейтинга"
+        : profile.state === "expired" ? "Сессия истекла. Для рейтинга войди через портал."
+        : "Портал недоступен. Можно играть без рейтинга.";
+    }
+    renderPortalResult();
+  }
+  function setPortalLoginError(text = "") {
+    portalLoginError = text || "";
+    const el = byId("portal-login-error");
+    if (el) { el.textContent = portalLoginError; el.hidden = !portalLoginError; }
+  }
+  function renderPortalResult() {
+    const box = byId("portal-result"); if (!box) return;
+    const finalScreen = screen === "results" && Boolean(gameOver);
+    const open = [...portalHistory.values()].filter(r =>
+      (r.state !== "saved" && (r.canLogin !== false || r.state !== "login_required")) ||
+      (finalScreen && r.matchId === gameOver.matchId));
+    if (!finalScreen && lastSavedResult && !open.some(r => r.resultId === lastSavedResult.resultId)) open.push(lastSavedResult);
+    const selected = open.find(r => r.resultId === portalResultState?.resultId) ||
+      open.find(r => r.matchId === gameOver?.matchId) || open[0];
+    portalResultState = selected || null;
+    box.hidden = !finalScreen && !selected;
+    if (box.hidden) return;
+    const history = byId("portal-history");
+    byId("portal-history-label").hidden = open.length < 2;
+    history.replaceChildren(...open.map(r => {
+      const o = document.createElement("option"); o.value = r.resultId;
+      o.textContent = "Матч " + r.matchId.slice(0, 8) + " · " + r.totalPoints + " балл(ов)";
+      o.selected = r === selected; return o;
+    }));
+    byId("portal-dismiss").hidden = !selected || selected !== lastSavedResult || finalScreen;
+    const status = byId("portal-result-status");
+    const form = byId("portal-login-form");
+    const retry = byId("retry-result");
+    status.textContent = ""; form.hidden = true; retry.hidden = true; retry.textContent = "Повторить отправку";
+    const result = portalResultState;
+    if (!result) {
+      if (portalProfile?.state === "player") status.textContent = "Сохраняем результат на портале…";
+      else if (portalProfile?.state === "guest") {
+        status.textContent = "Войди в аккаунт Рудзынга, чтобы сохранить результат.";
+        form.hidden = false;
+      } else if (portalProfile?.state === "expired") status.textContent = "Сессия портала истекла. Результат не отправлен.";
+      else if (portalProfile?.state === "error") status.textContent = "Портал был недоступен при запуске игры. Результат не отправлен.";
+      else status.textContent = "Игра запущена вне портала — вход в рейтинг доступен только при запуске из Рудзынга.";
+      return;
+    }
+    const total = result.totalPoints ?? 0;
+    if (result.state === "saved") {
+      status.textContent = total > 0
+        ? "Результат сохранён на портале: " + total + " балл(ов) за " + (result.resultsCount || 0) + " раунд(ов)."
+        : "Матч завершён. Начисленных баллов нет.";
+    } else if (result.state === "login_required") {
+      if (result.canLogin) {
+        status.textContent = "Войди в аккаунт Рудзынга, чтобы сохранить " + total + " балл(ов) за матч.";
+        form.hidden = false;
+      } else {
+        status.textContent = "Игра запущена вне портала — вход в рейтинг доступен только при запуске из Рудзынга.";
+      }
+    } else if (result.state === "unconfirmed") {
+      status.textContent = result.message + " Матч: " + result.matchId +
+        ". Для сверки у администратора: " + result.unconfirmed + ".";
+      retry.textContent = "Отправить только неотправленные баллы";
+      retry.hidden = !result.canRetry;
+    } else if (result.state === "error") {
+      status.textContent = result.message || "Не удалось сохранить результат на портале.";
+      retry.hidden = false;
+    }
+    if (!form.hidden) setPortalLoginError(portalLoginError);
+  }
   function rememberName() {
+    if (nameField.readOnly) return;
     try { localStorage.setItem(tokenKey, nameField.value.trim()); } catch { /* Private browsing can disable storage. */ }
   }
   function validName() {
@@ -109,6 +239,12 @@
     for (const c of key) h = (h * 31 + c.codePointAt(0)) >>> 0;
     return colors[h % colors.length];
   }
+  function playerAvatar(person) {
+    const avatar = document.createElement("span"); avatar.className = "avatar"; avatar.setAttribute("aria-hidden","true");
+    avatar.style.setProperty("--avatar", avatarColor(person.id));
+    avatar.textContent = [...person.name.trim()][0]?.toLocaleUpperCase() || "•";
+    return avatar;
+  }
   function renderRoom() {
     if (!room || !playerId) return;
     const players = room.players;
@@ -118,11 +254,8 @@
     const list = byId("player-list"); list.replaceChildren();
     for (const person of players) {
       const row = document.createElement("li"); row.className = "player-row";
-      const avatar = document.createElement("span"); avatar.className = "avatar"; avatar.setAttribute("aria-hidden","true");
-      avatar.style.setProperty("--avatar", avatarColor(person.id));
-      avatar.textContent = [...person.name.trim()][0]?.toLocaleUpperCase() || "•";
       const name = document.createElement("span"); name.className = "player-name"; name.textContent = person.name;
-      row.append(avatar, name);
+      row.append(playerAvatar(person), name);
       if (person.id === playerId) { const you = document.createElement("small"); you.className = "self-mark"; you.textContent = msg.you; row.append(you); }
       if (person.id === room.hostId) {
         const crown = document.createElement("span"); crown.className = "host-mark";
@@ -130,18 +263,180 @@
       }
       list.append(row);
     }
-    byId("start-game").hidden = room.hostId !== playerId;
-    byId("start-game").disabled = true; // A3 isn't implemented; never send start_game.
-    byId("lobby-wait").textContent = players.length < 3 ? msg.fewer + " " + msg.notReady : msg.ready;
+    byId("lobby-wait").textContent = players.length < 3
+      ? msg.fewer + " " + msg.notReady
+      : (room.hostId === playerId ? msg.ready : msg.waitHost);
+    syncButtons();
+  }
+  function sortedPlayers(players = room?.players || []) {
+    return [...players].map((p, index) => ({p, index}))
+      .sort((a, b) => b.p.score - a.p.score || a.index - b.index).map((x) => x.p);
+  }
+  function renderScoreList(element, winnerIds = null) {
+    element.replaceChildren();
+    for (const person of sortedPlayers(gameOver?.players && element.id === "results-list" ? gameOver.players : undefined)) {
+      const row = document.createElement("li"); row.className = "score-row";
+      if (winnerIds?.has(person.id)) row.classList.add("winner");
+      const name = document.createElement("span"); name.className = "player-name"; name.textContent = person.name;
+      const score = document.createElement("strong"); score.className = "score-value"; score.textContent = String(person.score);
+      row.append(playerAvatar(person), name);
+      if (person.id === playerId) { const you = document.createElement("small"); you.className = "self-mark"; you.textContent = msg.you; row.append(you); }
+      if (person.id === room?.artistId && element.id === "score-list") { const mark = document.createElement("small"); mark.className = "artist-mark"; mark.textContent = "рисует"; row.append(mark); }
+      if (winnerIds?.has(person.id)) { const mark = document.createElement("small"); mark.className = "winner-mark"; mark.textContent = "победитель"; row.append(mark); }
+      row.append(score); element.append(row);
+    }
+  }
+  function addChat(entry) {
+    chatMessages.push(entry);
+    if (chatMessages.length > 100) chatMessages.shift();
+    renderChat();
+  }
+  function renderChat() {
+    const log = byId("chat-log"); if (!log) return;
+    log.replaceChildren();
+    for (const entry of chatMessages) {
+      const row = document.createElement("li");
+      row.className = "chat-line " + (entry.kind || "system");
+      if (entry.kind === "guess") {
+        const who = document.createElement("strong"); who.textContent = entry.name + ": ";
+        row.append(who, document.createTextNode(entry.text));
+      } else {
+        row.textContent = entry.text;
+      }
+      log.append(row);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+  function updateGuessFeedback(text) {
+    guessFeedback = text || "";
+    const el = byId("guess-feedback"); if (el) el.textContent = guessFeedback;
+  }
+  function renderHints() {
+    byId("hints-left").textContent = String(hintsLeft);
+    const list = byId("hint-list"); list.replaceChildren();
+    for (const hint of hints) {
+      const row = document.createElement("li"); row.className = "hint-item";
+      const mark = document.createElement("b"); mark.textContent = hint.index + ".";
+      row.append(mark, document.createTextNode(hint.text)); list.append(row);
+    }
+  }
+  function renderWordOptions() {
+    const box = byId("word-options"); box.replaceChildren();
+    if (!wordOptions) return;
+    for (const option of wordOptions.options) {
+      const button = document.createElement("button"); button.type = "button"; button.className = "word-option";
+      button.textContent = option.word;
+      if (wordOptions.chosenId != null && String(wordOptions.chosenId) === String(option.id)) button.classList.add("chosen");
+      button.addEventListener("click", () => chooseWord(option.id));
+      box.append(button);
+    }
+  }
+  function renderGame() {
+    if (!room || !playerId || room.status !== "playing") return;
+    const rid = room.roundId || round?.roundId;
+    if (!round || (rid && round.roundId !== rid)) {
+      round = {round: room.round, roundId: rid, artistId: room.artistId, phase: room.phase, endsAt: room.endsAt};
+    } else {
+      round = {...round, round: room.round, artistId: room.artistId, phase: room.phase, endsAt: room.endsAt};
+    }
+    const artist = room.players.find((p) => p.id === room.artistId);
+    const artistIsMe = isArtist();
+    const phase = room.phase || round.phase;
+    const choosing = phase === "choosing";
+    const hasOptions = Boolean(wordOptions && wordOptions.roundId === rid);
+    const activeWord = chosenWord || (hasOptions && wordOptions.chosenId != null
+      ? wordOptions.options.find((o) => String(o.id) === String(wordOptions.chosenId))?.word : null);
+    byId("round-number").textContent = String(room.round);
+    byId("artist-name").textContent = artist ? (artistIsMe ? "ты" : artist.name) : "…";
+    byId("game-round-info").textContent = "Раунд " + room.round + " из " + room.players.length;
+    byId("role-hint").textContent = choosing
+      ? (artistIsMe ? "Выбери одно из трёх слов — остальные его не видят." : "Художник выбирает слово. Приготовься угадывать.")
+      : (artistIsMe ? "Твоё слово ниже. Игроки пишут ответы в чате." : "Введи слово по-осетински. Можно взять до трёх подсказок.");
+
+    const choicePanel = byId("choice-panel");
+    choicePanel.hidden = !(artistIsMe && choosing && hasOptions && !chosenWord);
+    if (!choicePanel.hidden) renderWordOptions();
+    else byId("word-options").replaceChildren();
+    const current = byId("word-current");
+    current.hidden = !(artistIsMe && (phase === "guessing" || activeWord));
+    if (!current.hidden) byId("artist-word").textContent = activeWord || "…";
+    byId("choosing-wait").hidden = !(!artistIsMe && choosing);
+    byId("guess-panel").hidden = artistIsMe;
+
+    updateGuessFeedback(guessFeedback);
+    renderHints();
+    renderScoreList(byId("score-list"));
+    renderChat();
+    updateTimer();
+    syncButtons();
+  }
+  function renderResults() {
+    if (!gameOver) return;
+    const winners = gameOver.winners || [];
+    const winnerIds = new Set(winners.map((p) => p.id));
+    const top = sortedPlayers(gameOver.players);
+    byId("results-summary").textContent = winners.length > 1
+      ? "Ничья: " + winners.map((p) => p.name).join(", ") + " — по " + (winners[0]?.score ?? 0) + " очк."
+      : winners.length === 1
+        ? "Победитель: " + winners[0].name + " — " + winners[0].score + " очк."
+        : "Матч завершён.";
+    renderScoreList(byId("results-list"), winnerIds);
+    const host = room?.hostId === playerId;
+    byId("rematch-hint").textContent = (room?.players.length || top.length) < 3
+      ? "Для повторного матча нужно хотя бы трое игроков."
+      : host ? "Новый матч начнётся с нулевого счёта." : "Повторный матч запускает хост.";
+    renderPortalResult();
+    syncButtons();
+  }
+  function observePhaseClock(payload) {
+    if (!payload?.roundId || !payload.phase || !Number.isFinite(payload.endsAt)
+        || !Number.isFinite(payload.serverNow)) {
+      phaseClock = null; return;
+    }
+    const key = payload.roundId + ":" + payload.phase + ":" + payload.endsAt;
+    const localEnd = performance.now() + Math.max(0, payload.endsAt - payload.serverNow);
+    // A slower, later snapshot must not increase time on an unchanged phase.
+    if (phaseClock?.key === key) phaseClock.localEnd = Math.min(phaseClock.localEnd, localEnd);
+    else phaseClock = {key, roundId: payload.roundId, phase: payload.phase, localEnd, closed: false};
+  }
+  function phaseExpired() {
+    return phaseClock?.roundId === currentRoundId() && phaseClock?.phase === currentPhase()
+      && performance.now() >= phaseClock.localEnd;
+  }
+  function updateTimer() {
+    const phase = currentPhase();
+    const active = screen === "game" && room?.status === "playing" && phaseClock
+      && phaseClock.roundId === currentRoundId() && phaseClock.phase === phase;
+    const seconds = active ? Math.max(0, Math.ceil((phaseClock.localEnd - performance.now()) / 1000)) : 0;
+    byId("timer-value").textContent = active ? String(seconds) : "--";
+    byId("timer-label").textContent = phase === "choosing" ? "выбор слова" : phase === "guessing" ? "на ответ" : "секунд";
+    byId("timer").classList.toggle("urgent", Boolean(active && seconds <= 10));
+    if (active && !seconds && !phaseClock.closed) {
+      phaseClock.closed = true; syncButtons();
+    }
+  }
+  function resetGameState() {
+    phaseClock = null; round = null; wordOptions = null; chosenWord = null; selfGuessedRound = null;
+    hintsLeft = 3; hints = []; guessFeedback = ""; chatMessages = []; gameOver = null;
+    portalResultState = null; setPortalLoginError("");
+    const input = byId("guess-input"); if (input) input.value = "";
+    const password = byId("portal-password"); if (password) password.value = "";
+    renderHints(); renderChat(); updateGuessFeedback("");
   }
   function clearPending() {
     if (pending) clearTimeout(pending.timer);
     pending = null; syncButtons();
   }
-  function resetRoom() { clearPending(); playerId = null; room = null; byId("copy-status").textContent = ""; }
+  function resetRoom() {
+    clearPending(); playerId = null; room = null; byId("copy-status").textContent = "";
+    resetGameState();
+  }
   function enterIfReady() {
     if (!room || !playerId || !room.players.some((p) => p.id === playerId)) return;
-    clearPending(); say(); if (screen !== "lobby") show("lobby"); renderRoom();
+    clearPending(); say();
+    if (room.status === "playing") { show("game"); renderGame(); }
+    else if (gameOver) { show("results"); renderResults(); }
+    else { if (screen !== "lobby") show("lobby"); renderRoom(); }
   }
   function recoverTimeout(req) {
     if (pending !== req) return;
@@ -169,14 +464,46 @@
     if (data === undefined) socket.emit(event, done);
     else socket.emit(event, data, done);
   }
+  function command(event, data, done) {
+    if (pending) return;
+    if (!online || !socket?.connected) { say(msg.offlineAction); return; }
+    say();
+    const req = {event}; pending = req; syncButtons();
+    req.timer = setTimeout(() => {
+      if (pending !== req) return;
+      clearPending(); say(msg.timeout);
+    }, 10000);
+    const finish = (ack) => {
+      if (pending !== req) return;
+      clearPending();
+      if (!ack?.ok) {
+        say(ack?.message || msg.errors?.[ack?.code] || msg.failure);
+        if (typeof done === "function") done(ack);
+        return;
+      }
+      say();
+      if (typeof done === "function") done(ack);
+    };
+    if (data === undefined) socket.emit(event, finish);
+    else socket.emit(event, data, finish);
+  }
+  function chooseWord(optionId) {
+    if (!currentRoundId() || currentPhase() !== "choosing") return;
+    command("choose_word", {roundId: currentRoundId(), optionId});
+  }
   function attachSocket() {
     if (typeof window.io !== "function") { setConnection("offline", msg.offline); say(msg.noClient); return; }
-    socket = window.io("/");
-    socket.on("connect", () => { setConnection("online", msg.online); if (bannerKind === "network") say(); });
+    socket = window.io("/", {auth: portalTicket ? {portalSession: portalTicket} : {}});
+    socket.on("portal_state", showPortal);
+    socket.on("connect", () => {
+      setConnection("online", msg.online); if (bannerKind === "network") say();
+      if (portalTicket) socket.emit("portal_pending");
+    });
     socket.on("connect_error", () => { setConnection("offline", msg.connecting); if (!notice.textContent || bannerKind === "network") say(msg.connectionError, "network"); });
     socket.on("disconnect", () => {
-      const interrupted = Boolean(room || playerId || pending || screen === "lobby");
-      setConnection("offline", msg.connecting); resetRoom();
+      const interrupted = Boolean(room || playerId || pending || screen === "lobby" || screen === "game" || screen === "results");
+      portalHistory.clear(); lastSavedResult = null;
+      setConnection("offline", msg.connecting); resetRoom(); renderPortalResult();
       if (interrupted) { show("home"); say(msg.disconnected); }
     });
     socket.on("room_error", (e) => { if (pending) say(e?.message || msg.errors[e?.code] || msg.failure); });
@@ -185,8 +512,103 @@
       if (room && room.code !== s.code) return;
       if (!pending && !playerId) return;
       if (pending?.event === "leave_room") return;
-      room = s;
-      if (screen === "lobby") renderRoom(); else enterIfReady();
+      room = s; observePhaseClock(s);
+      if (s.status === "playing") {
+        round = {...(round || {}), round: s.round, roundId: s.roundId, artistId: s.artistId, phase: s.phase, endsAt: s.endsAt};
+        if (screen !== "game") show("game");
+        renderGame();
+      } else if (screen === "game" || screen === "results") {
+        if (gameOver) { show("results"); renderResults(); }
+        else { show("lobby"); renderRoom(); }
+      } else if (screen === "lobby") {
+        renderRoom();
+      }
+    });
+    socket.on("round_started", (payload) => {
+      if (!payload || typeof payload.roundId !== "string") return;
+      observePhaseClock(payload);
+      byId("guess-input").value = "";
+      round = {round: payload.round, roundId: payload.roundId, artistId: payload.artistId, phase: payload.phase || "choosing", endsAt: payload.endsAt};
+      wordOptions = null; chosenWord = null; selfGuessedRound = null;
+      hintsLeft = 3; hints = []; guessFeedback = ""; updateGuessFeedback("");
+      if (payload.round === 1) {
+        chatMessages = []; gameOver = null;
+        for (const [k,r] of portalHistory) {
+          if (r.state === "saved" || r.canLogin === false) portalHistory.delete(k);
+        }
+        portalResultState = null; setPortalLoginError("");
+      }
+      if (room) {
+        room = {...room, status: "playing", round: payload.round, roundId: payload.roundId, artistId: payload.artistId, phase: round.phase, endsAt: payload.endsAt};
+      }
+      const artist = room?.players.find((p) => p.id === payload.artistId);
+      addChat({kind: "system", text: "Раунд " + payload.round + ". Рисует " + (artist?.name || "…") + "."});
+      renderHints();
+      show("game"); renderGame();
+    });
+    socket.on("word_options", (payload) => {
+      if (!payload || !Array.isArray(payload.options)) return;
+      wordOptions = payload; renderGame();
+    });
+    socket.on("chosen_word", (payload) => {
+      if (!payload || typeof payload.word !== "string") return;
+      chosenWord = payload.word;
+      if (wordOptions && wordOptions.roundId === payload.roundId) wordOptions = {...wordOptions, chosenId: payload.optionId};
+      if (round && round.roundId === payload.roundId) round = {...round, phase: "guessing", endsAt: room?.endsAt ?? round.endsAt};
+      if (payload.auto) addChat({kind: "system", text: "Время на выбор вышло — слово выбрал сервер."});
+      renderGame();
+    });
+    socket.on("round_ended", (payload) => {
+      if (!payload) return;
+      if (payload.word) addChat({kind: "system", text: "Раунд " + payload.round + " завершён. Слово: " + payload.word + "."});
+      if (payload.reason === "timeout") addChat({kind: "system", text: "Время вышло."});
+    });
+    socket.on("hint", (payload) => {
+      if (!payload) return;
+      hintsLeft = typeof payload.remaining === "number" ? payload.remaining : hintsLeft;
+      hints = [...hints, payload];
+      renderHints(); renderGame();
+    });
+    socket.on("guess_result", (payload) => {
+      if (!payload) return;
+      if (payload.correct) {
+        selfGuessedRound = currentRoundId();
+        updateGuessFeedback("Верно! +1 очко.");
+      } else if (payload.reason === "wrong") {
+        updateGuessFeedback("Неверно. Попробуй ещё.");
+      } else if (payload.reason === "already_guessed") {
+        selfGuessedRound = currentRoundId();
+        updateGuessFeedback("Ты уже отгадал слово в этом раунде.");
+      } else if (payload.reason === "artist") {
+        updateGuessFeedback("Художник не отвечает на слово.");
+      }
+      syncButtons();
+    });
+    socket.on("guess_made", (payload) => {
+      if (!payload) return;
+      if (payload.correct) addChat({kind: "correct", text: payload.name + " угадал(а) слово!"});
+      else addChat({kind: "guess", name: payload.name, text: payload.text || "…"});
+    });
+    socket.on("portal_result", (payload) => {
+      if (!payload) return;
+      const key = payload.resultId || payload.matchId;
+      if (!key) return;
+      const result = {...payload, resultId: key};
+      // Keep outstanding matches selectable across rematch/leave. A settled
+      // result from an older match need not stay in this tab's memory.
+      if (result.state === "saved" && result.matchId !== gameOver?.matchId) {
+        portalHistory.delete(key); lastSavedResult = result;
+      }
+      else portalHistory.set(key, result);
+      if (!portalResultState || result.matchId === gameOver?.matchId) portalResultState = result;
+      renderPortalResult();
+    });
+    socket.on("game_over", (payload) => {
+      if (!payload || !Array.isArray(payload.players)) return;
+      gameOver = payload; round = null;
+      portalResultState = null; setPortalLoginError("");
+      if (room) room = {...room, status: "lobby"};
+      show("results"); renderResults();
     });
     if (socket.connected) setConnection("online", msg.online);
   }
@@ -213,7 +635,48 @@
     if (!/^[A-Z]{4}$/.test(code)) { say(msg.invalidCode); codeField.setAttribute("aria-invalid","true"); codeField.focus(); return; }
     request("join_room",{name:nameField.value.trim(), code});
   });
-  byId("leave-room").addEventListener("click", () => request("leave_room"));
+  byId("start-game").addEventListener("click", () => command("start_game"));
+  byId("rematch").addEventListener("click", () => command("rematch"));
+  byId("guess-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = byId("guess-input"), answer = input.value.trim();
+    if (!answer || input.disabled || currentPhase() !== "guessing" || phaseExpired() || isArtist() || pending) return;
+    input.value = ""; updateGuessFeedback(""); syncButtons();
+    command("guess", {answer, roundId: currentRoundId()});
+  });
+  byId("guess-input").addEventListener("input", () => syncButtons());
+  byId("request-hint").addEventListener("click", () => {
+    if (!currentRoundId() || currentPhase() !== "guessing" || isArtist() || pending) return;
+    command("request_hint", {roundId: currentRoundId()}, (ack) => {
+      if (ack.ok && typeof ack.remaining === "number") {
+        hintsLeft = ack.remaining; renderHints(); renderGame();
+      }
+    });
+  });
+  byId("portal-login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (pending) return;
+    const login = byId("portal-login").value.trim();
+    const password = byId("portal-password").value;
+    if (!login || !password) { setPortalLoginError("Введи логин и пароль."); return; }
+    setPortalLoginError("");
+    command("portal_login", {login, password}, (ack) => {
+      if (!ack.ok) { setPortalLoginError(ack.message || "Не удалось войти."); syncButtons(); return; }
+      byId("portal-password").value = "";
+    });
+  });
+  byId("portal-login").addEventListener("input", () => setPortalLoginError(""));
+  byId("portal-password").addEventListener("input", () => setPortalLoginError(""));
+  byId("portal-dismiss").addEventListener("click", () => { lastSavedResult = null; renderPortalResult(); });
+  byId("portal-history").addEventListener("change", (e) => {
+    portalResultState = portalHistory.get(e.target.value) || null; renderPortalResult();
+  });
+  byId("retry-result").addEventListener("click", () => {
+    command("retry_result", {matchId: portalResultState?.matchId}, (ack) => {
+      if (!ack.ok) { setPortalLoginError(ack.message || "Не удалось сохранить результат."); }
+    });
+  });
+  document.querySelectorAll("[data-leave]").forEach((b) => b.addEventListener("click", () => request("leave_room")));
   byId("copy-code").addEventListener("click", async () => {
     const code = room?.code; if (!code) return; let ok = false;
     try { await navigator.clipboard.writeText(code); ok = true; } catch {
@@ -227,5 +690,6 @@
   byId("open-rules").addEventListener("click", () => rules.showModal());
   byId("close-rules").addEventListener("click", () => rules.close());
   rules.addEventListener("click", (e) => { if (e.target === rules) rules.close(); });
+  setInterval(updateTimer, 250);
   syncButtons(); attachSocket();
 })();

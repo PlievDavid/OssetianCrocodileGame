@@ -1,3 +1,3 @@
-from .store import RoomError, RoomStore
+from .store import RoomError, RoomStore, WordOption, normalize_answer
 
-__all__ = ["RoomError", "RoomStore"]
+__all__ = ["RoomError", "RoomStore", "WordOption", "normalize_answer"]

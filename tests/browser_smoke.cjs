@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const PLAYWRIGHT = path.resolve(
+const PLAYWRIGHT = process.env.CROCODILE_PLAYWRIGHT_PATH || path.resolve(
   __dirname, "../output/playwright/runner/node_modules/playwright"
 );
 const { chromium } = require(PLAYWRIGHT);
@@ -77,11 +77,13 @@ async function assertLobby(page, names) {
 async function main() {
   fs.mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({
-    channel: process.env.CROCODILE_CHROMIUM_CHANNEL || "msedge",
+    ...(process.env.CROCODILE_CHROMIUM_PATH
+      ? {executablePath: process.env.CROCODILE_CHROMIUM_PATH}
+      : {channel: process.env.CROCODILE_CHROMIUM_CHANNEL || "msedge"}),
     headless: true,
   });
   const errors = [];
-  async function context(width = 1440, height = 900, touch = false) {
+  async function context(width = 1440, height = 900, touch = false, wallSkew = 0) {
     const ctx = await browser.newContext({
       viewport: { width, height }, isMobile: touch, hasTouch: touch,
     });
@@ -90,6 +92,9 @@ async function main() {
         value: { writeText: async (value) => { window.lastTestClipboard = value; } },
       });
     });
+    if (wallSkew) await ctx.addInitScript((skew) => {
+      const now = Date.now.bind(Date); Date.now = () => now() + skew;
+    }, wallSkew);
     const page = await ctx.newPage();
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
@@ -98,6 +103,10 @@ async function main() {
   }
 
   try {
+    await require("./match_browser.cjs")({context, create, join, ready});
+    if (process.env.CROCODILE_MATCH_ONLY === "1") {
+      assert.deepEqual(errors, [], "Unhandled browser errors"); return;
+    }
     const host = await context();
     const guest = await context(375, 812, true);
     const third = await context(768, 1024, true);
@@ -133,10 +142,10 @@ async function main() {
     await join(c, "Ӕлдар", code);
     for (const p of [a, b, c]) await assertLobby(p, ["Давид", "Алан", "Ӕлдар"]);
     assert.ok(await a.locator("#start-game").isVisible());
-    assert.ok(await a.locator("#start-game").isDisabled());
+    assert.ok(await a.locator("#start-game").isEnabled());
     assert.ok(await b.locator("#start-game").isHidden());
     assert.ok(await c.locator("#start-game").isHidden());
-    console.log("PASS 3 Unicode third player; only host sees disabled A3 control");
+    console.log("PASS 3 Unicode third player; only host can start the match");
 
     const otherCode = await create(d, "Мадина", "Предметы");
     assert.notEqual(otherCode, code);
