@@ -7,6 +7,7 @@ from flask_socketio import SocketIO
 
 from realtime.rooms import register_room_events
 from rooms import RoomError, RoomStore, WordOption
+from rooms.store import hint_text
 
 OPTIONS = [
     WordOption(1, "гӕды", ("гӕды",), "кошка"),
@@ -201,6 +202,19 @@ class MatchCycleStoreTests(unittest.TestCase):
         self.assertEqual(by_id[ids["g0"]][0]["missionId"], 2)
         self.assertEqual(by_id[ids["g0"]][0]["deltaTime"], 12)
         self.assertIsInstance(by_id[ids["g0"]][0]["deltaTime"], int)
+
+    def test_personal_hints_use_letters_not_spaces_or_punctuation(self):
+        # The catalog may contain teacher-authored phrases and accented words.
+        for spelling in ("сырх бӕх", "сырх-бӕх", "«сырх бӕх»", "сырх бӕ\u0301х"):
+            with self.subTest(spelling=spelling):
+                option = WordOption(90, spelling, (), "")
+                self.assertEqual(hint_text(option, 0), "Букв в слове: 7.")
+                self.assertEqual(hint_text(option, 1), "Первая буква: «С».")
+                self.assertEqual(hint_text(option, 2), "Последняя буква: «Х».")
+        number = WordOption(91, "2026", (), "год")
+        self.assertEqual(hint_text(number, 0), "Букв в слове: 0.")
+        self.assertEqual(hint_text(number, 1), "В записи нет букв.")
+        self.assertEqual(hint_text(number, 2), "Перевод: год.")
 
     def test_rematch_resets_scores_and_records_for_another_match(self):
         store, code, ids = self.make_room()

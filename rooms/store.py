@@ -92,13 +92,17 @@ class WordOption:
 
 def hint_text(option, index):
     """One of three progressive hints; never expose teacher notes."""
+    # Count displayed alphabetic characters, not separators or combining accents.
+    letters = [c for c in unicodedata.normalize("NFC", option.word) if c.isalpha()]
     if index == 0:
-        return f"Букв в слове: {len(option.word)}."
-    if index == 1:
-        return f"Первая буква: «{option.word[:1].upper()}»."
-    if option.translation_ru:
+        return f"Букв в слове: {len(letters)}."
+    if index == 2 and option.translation_ru:
         return f"Перевод: {option.translation_ru}."
-    return f"Последняя буква: «{option.word[-1:].upper()}»."
+    if not letters:
+        return "В записи нет букв."
+    if index == 1:
+        return f"Первая буква: «{letters[0].upper()}»."
+    return f"Последняя буква: «{letters[-1].upper()}»."
 
 
 @dataclass

@@ -6,6 +6,7 @@ import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import Mock, patch
 
 from portal import client as portal_client
 from server import create_app
@@ -250,6 +251,70 @@ class PortalResultTests(unittest.TestCase):
         # The portal API is called only for authenticated profiles.
         self.assertFalse(any(call[1] == "/api/sessions/guest/points"
                              for call in self.stub.calls))
+
+    def test_b4_private_hint_matrix_elapsed_seconds_and_missed_word(self):
+        """One real HTTP portal double; independent sockets, clock and award ledger."""
+        self.stub.profiles["chris"] = {"userId": 12, "name": "Chris", "points": 0}
+        sessions = ("alice", "bob", "chris")
+        clock = Mock(return_value=1000.0)
+        self.store._now = clock
+        # Drive the normal timeout callback without a 90-second sleep.
+        timer_patch = patch("realtime.rooms.Timer")
+        timer = timer_patch.start()
+        self.addCleanup(timer_patch.stop)
+        clients, ids, code = self.setup_match(["?sessionId=" + s for s in sessions])
+        # Each tuple is (guesser, hints, elapsed seconds, expected portal points).
+        rounds = (
+            ((1, 0, 3.75, 3), (2, 1, 7.25, 2)),
+            ((0, 2, 4.25, 2), (2, 3, 8.75, 1)),
+            ((1, 0, 5.90, 3),),
+        )
+        expected = {s: [] for s in sessions}
+        for artist, attempts in enumerate(rounds):
+            room = self.store._rooms[code]
+            self.assertEqual(room.artist_id, ids[artist])
+            rid, word = room.round_id, room.options[0]
+            clock.return_value += 2.5  # choosing time must not enter deltaTime
+            start = clock.return_value
+            self.assertTrue(clients[artist].emit("choose_word", {
+                "roundId": rid, "optionId": word.id}, callback=True)["ok"])
+            for index, count, elapsed, award in attempts:
+                for step in range(1, count + 1):
+                    ack = clients[index].emit("request_hint", {"roundId": rid}, callback=True)
+                    self.assertTrue(ack["ok"])
+                    self.assertEqual(ack["remaining"], 3 - step)
+                    for observer, client in enumerate(clients):
+                        hints = self.payloads(client, "hint")
+                        self.assertEqual([(h["roundId"], h["index"]) for h in hints],
+                                         [(rid, step)] if observer == index else [])
+                clock.return_value = start + elapsed
+                self.assertTrue(clients[index].emit("guess", {
+                    "roundId": rid, "answer": word.word}, callback=True)["ok"])
+                expected[sessions[index]].append({
+                    "missionId": word.id, "points": award, "deltaTime": int(elapsed)})
+            if artist == 2:
+                # The remaining guesser fails until timeout. No phantom award.
+                clients[0].emit("guess", {"roundId": rid, "answer": "not the word"}, callback=True)
+                wrong = self.payloads(clients[0], "guess_result")[-1]
+                self.assertEqual((wrong["correct"], wrong["points"]), (False, 0))
+                self.assertFalse(self.point_calls())  # flush only at game_over
+                clock.return_value = start + 90
+                timer.call_args.args[1]()  # scheduled expiry of this guessing phase
+
+        for i, session in enumerate(sessions):
+            with self.subTest(session=session):
+                events = self.events(clients[i])
+                final = next(p for name, p in events if name == "game_over")
+                self.assertEqual({p["id"]: p["score"] for p in final["players"]},
+                                 dict(zip(ids, (3, 4, 3))))
+                result = next(p for name, p in events if name == "portal_result")
+                self.assertEqual((result["state"], result["totalPoints"], result["resultsCount"]),
+                                 ("saved", (2, 6, 3)[i], len(expected[session])))
+                posts = self.point_calls(session)
+                self.assertEqual([body for _, _, _, body in posts], expected[session])
+                self.assertTrue(all(type(body["deltaTime"]) is int for _, _, _, body in posts))
+                self.assertTrue(all(key == "fixture-key" for _, _, key, _ in posts))
+        self.assertEqual(len(self.point_calls()), 5)
 
     def test_guest_login_failure_then_success_and_repeat_is_idempotent(self):
         clients, ids, code = self.setup_match([
