@@ -53,6 +53,44 @@ if (new URL(base).hostname !== "127.0.0.1") throw Error("Use the local synthetic
     await g.locator("#leave-game").click();
     await g.locator("#screen-home").waitFor();
     await g.reload(); await status(g, "6 балл");
+    // A previous guest result survives a new lobby. Keep the eight-player roster,
+    // exit and the portal panel usable together, including on short laptops.
+    await g.locator("#player-name").fill("Гость");
+    await g.locator("#open-join").click();
+    await g.locator("#room-code-input").fill(code);
+    await g.locator("#join-submit").click();
+    await g.locator("#screen-lobby").waitFor();
+    await status(g, "6 балл");
+    const more = [];
+    for (let i=0; i<5; ++i) {
+      const ctx = await browser.newContext({viewport:{width:360,height:640}}); more.push(ctx);
+      const p = await ctx.newPage(); await p.goto(base);
+      await p.locator("#player-name").fill("Участник " + i);
+      await p.locator("#open-join").click();
+      await p.locator("#room-code-input").fill(code);
+      await p.locator("#join-submit").click(); await p.locator("#screen-lobby").waitFor();
+    }
+    await g.waitForFunction(() => document.querySelectorAll("#player-list li").length === 8);
+    await require("./match_viewport.cjs")(g, ["#leave-room","#portal-result-title","#player-list"], "full lobby with pending guest receipt");
+    for (const [width,height] of [[360,640],[800,500]]) {
+      await g.setViewportSize({width,height});
+      const roster=g.locator("#player-list");
+      await roster.focus(); await g.keyboard.press("End");
+      await g.waitForFunction(()=>{
+        const list=document.getElementById("player-list"), row=list.lastElementChild;
+        const r=row.getBoundingClientRect(), l=list.getBoundingClientRect();
+        return document.activeElement===list && r.bottom<=l.bottom+1 && row.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      });
+      // Real keyboard focus reaches the pending login even if its own region must scroll.
+      await g.locator("#portal-password").focus(); await g.keyboard.press("Tab");
+      await g.waitForFunction(()=>{
+        const b=document.getElementById("portal-login-submit"),r=b.getBoundingClientRect();
+        return document.activeElement===b && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) && scrollY===0;
+      });
+      await g.locator("#leave-room").focus(); await g.waitForFunction(()=>document.activeElement.id==="leave-room");
+    }
+    await g.locator("#leave-room").click(); await g.locator("#screen-home").waitFor();
+    await status(g, "6 балл"); await Promise.all(more.map(ctx => ctx.close()));
     await g.locator("#portal-login").fill("guest_login");
     await g.locator("#portal-password").fill("good");
     await g.locator("#portal-login-submit").click();

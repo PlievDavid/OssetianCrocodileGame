@@ -22,7 +22,7 @@
   </header>
   <main id="table" class="table" data-view="home">
     <section class="poster" aria-labelledby="poster-title">
-      <div class="poster-head"><span class="overline"><span class="lozenge"></span> Настольная онлайн-игра</span>
+      <div class="poster-head">
         <h1 id="poster-title">Осетинский<br><em>Крокодил</em></h1>
         <p>Рисуй, угадывай и запоминай слова<br class="wide"> на осетинском языке.</p>
       </div>
@@ -36,7 +36,6 @@
           <div id="notice" class="notice" role="alert" hidden></div>
           <p id="action-status" class="action-status" role="status" hidden></p><noscript><p>Для игры включите JavaScript в настройках браузера.</p></noscript>
           <section id="screen-home" data-screen="home" aria-labelledby="home-title">
-            <p class="eyebrow"><span></span> Главное меню</p>
             <h2 id="home-title" tabindex="-1">За игровой стол!</h2>
             <p class="intro">Назовись, чтобы друзья узнали тебя в комнате.</p>
             <form id="home-form" novalidate>
@@ -51,7 +50,6 @@
           </section>
           <section id="screen-create" data-screen="create" aria-labelledby="create-title" hidden>
             <button data-back class="back" type="button">{{ icon('back') }} В меню</button>
-            <p class="eyebrow"><span></span> Новая комната</p>
             <h2 id="create-title" tabindex="-1">Выбери тему</h2>
             <p class="intro">Из этой категории будут слова для твоей компании.</p>
             <form id="create-form">
@@ -63,7 +61,6 @@
           </section>
           <section id="screen-join" data-screen="join" aria-labelledby="join-title" hidden>
             <button data-back class="back" type="button">{{ icon('back') }} В меню</button>
-            <p class="eyebrow"><span></span> По приглашению</p>
             <h2 id="join-title" tabindex="-1">Войти в комнату</h2>
             <p class="intro">Узнай у хоста код и введи его здесь.</p>
             <form id="join-form" novalidate>
@@ -74,17 +71,22 @@
             </form>
           </section>
           <section id="screen-lobby" data-screen="lobby" aria-labelledby="lobby-title" hidden>
-            <p class="eyebrow"><span></span> Лобби</p>
-            <h2 id="lobby-title" tabindex="-1">За столом</h2>
-            <p class="intro" id="lobby-topic"></p>
-            <div class="invite"><div><small>КОД КОМНАТЫ</small><strong id="lobby-code"></strong></div>
-              <button id="copy-code" type="button" title="Скопировать код" aria-label="Скопировать код">{{ icon('copy') }}</button></div>
-            <p class="field-hint" id="copy-status" role="status"></p>
-            <div class="player-heading"><h3>Участники</h3><span id="player-count"></span></div>
-            <ul id="player-list" aria-label="Участники комнаты"></ul>
-            <div class="waiting" role="status"><i></i><span id="lobby-wait"></span></div>
-            <button id="start-game" type="button" class="btn primary" aria-describedby="lobby-wait" disabled hidden>{{ icon('play') }} Начать игру</button>
-            <button id="leave-room" type="button" class="text-btn leave" data-leave>{{ icon('door') }} Выйти из комнаты</button>
+            <div class="lobby-summary">
+              <h2 id="lobby-title" tabindex="-1">За столом</h2>
+              <p class="intro" id="lobby-topic"></p>
+              <div class="invite"><div><small>КОД КОМНАТЫ</small><strong id="lobby-code"></strong></div>
+                <button id="copy-code" type="button" title="Скопировать код" aria-label="Скопировать код">{{ icon('copy') }}</button></div>
+              <p class="field-hint" id="copy-status" role="status"></p>
+            </div>
+            <div class="lobby-players">
+              <div class="player-heading"><h3>Участники</h3><span id="player-count"></span></div>
+              <ul id="player-list" tabindex="0" aria-label="Участники комнаты"></ul>
+            </div>
+            <div class="lobby-actions">
+              <div class="waiting" role="status"><i></i><span id="lobby-wait"></span></div>
+              <button id="start-game" type="button" class="btn primary" aria-describedby="lobby-wait" disabled hidden>{{ icon('play') }} Начать игру</button>
+              <button id="leave-room" data-leave type="button" class="text-btn leave">{{ icon('door') }} Выйти из комнаты</button>
+            </div>
           </section>
           <section id="screen-game" data-screen="game" aria-labelledby="game-title" hidden>
             <div class="game-head">
@@ -98,9 +100,9 @@
               </div>
             </div>
             <div class="game-layout">
-              <div class="game-main">
+              <div class="game-main" tabindex="0" role="region" aria-label="Поле и действия раунда">
                 <div id="canvas-placeholder" class="canvas-placeholder" role="img" aria-label="Поле для рисунка">
-                  <span>Поле для рисунка</span><small>Рисование подключается в задаче C2</small>
+                  <span>Поле для рисунка</span><small>Рисование пока недоступно</small>
                 </div>
                 <div id="choice-panel" class="game-panel" hidden>
                   <h3>Выбери слово</h3>
@@ -128,7 +130,7 @@
                   <ul id="hint-list" class="hint-list" aria-label="Мои подсказки" aria-live="polite"></ul>
                 </div>
               </div>
-              <aside class="game-side">
+              <aside class="game-side" tabindex="0" aria-label="Очки и чат раунда">
                 <div class="player-heading"><h3>Очки</h3><span id="game-round-info"></span></div>
                 <ol id="score-list" class="score-list" aria-label="Таблица очков"></ol>
                 <div class="player-heading"><h3>Чат ответов</h3></div>

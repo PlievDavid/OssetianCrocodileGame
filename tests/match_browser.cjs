@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const fitsMatch = require("./match_viewport.cjs");
 
 // Called by browser_smoke.cjs with the same Playwright contexts as the lobby suite.
 module.exports = async function matchChecks({context, create, join, ready}) {
@@ -25,13 +26,19 @@ module.exports = async function matchChecks({context, create, join, ready}) {
       await input.fill(word); await input.press("Enter");
     }
     await host.locator("#start-game").click();
+    await host.locator("#word-options button").first().waitFor();
+    await fitsMatch(host, ["#timer","#word-options button:first-child","#word-options button:last-child","#leave-game"], "choice");
     const word = await choose(host);
     for (const p of [leaving, second, third]) await ready(p, "#guess-input");
+    // Each tab receives the phase change separately; reading before the artist's event races its previous 15s clock.
+    await Promise.all([host, second, third].map(p => p.waitForFunction(() =>
+      document.getElementById("timer-label").textContent === "на ответ")));
     const counts = await Promise.all([host, second, third].map(async (p) =>
       Number(await p.locator("#timer-value").textContent())));
     assert.ok(counts.every((t) => t > 80 && t <= 90), "90s phase on skewed clocks: " + counts);
     assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, "same phase time: " + counts);
 
+    await fitsMatch(second, ["#timer","#guess-input","#guess-submit","#request-hint","#leave-game"], "guess");
     await guess(second, "неверно");
     await second.waitForFunction(() => document.getElementById("guess-feedback").textContent.includes("Неверно"));
     assert.equal(await second.evaluate(() => document.activeElement.id), "guess-input");
@@ -53,6 +60,7 @@ module.exports = async function matchChecks({context, create, join, ready}) {
       await p.locator("#screen-results").waitFor({state: "visible"});
       assert.deepEqual(await p.locator("#results-list .score-value").allTextContents(), ["4", "4", "4"]);
     }
+    await fitsMatch(host, ["#rematch","#leave-results"], "results");
     await host.locator("#rematch").click();
     for (const p of [host, second, third]) {
       await p.locator("#screen-game").waitFor({state: "visible"});
