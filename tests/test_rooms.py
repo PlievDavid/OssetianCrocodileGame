@@ -73,14 +73,17 @@ class RoomEventsTests(unittest.TestCase):
     def test_join_broadcast_and_repeat_is_idempotent(self):
         first, state, host = self.create()
         second = self.client()
-        guest = self.join(second, state["code"].lower())["playerId"]
+        joined = self.join(second, state["code"].lower())
+        guest = joined["playerId"]
+        self.assertRegex(joined["resumeToken"], r"^[A-Za-z0-9_-]{43}$")
         first_state = self.payloads(first)
         self.assertEqual(first_state, self.payloads(second))
         self.assertEqual([p["id"] for p in first_state[0]["players"]],
                          [host, guest])
         self.assertNotEqual(host, guest)
         ack = self.join(second, state["code"], "Другое имя")
-        self.assertEqual(ack, {"ok": True, "playerId": guest})
+        self.assertEqual(ack, joined)
+        self.assertEqual(ack["code"], state["code"])
         self.assertEqual(self.payloads(second), first_state)
         self.assertEqual(first.get_received(), [])
 

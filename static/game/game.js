@@ -10,6 +10,24 @@
   const topicsUrl = document.body.dataset.topicsUrl || "/api/topics";
   let screen = "home", socket = null, online = false;
   let playerId = null, room = null, pending = null;
+  const resumeKey = "rudz.game.crocodile.resume.v1";
+  let resume = null, recovery = null, deferredToken = null;
+  try { resume = JSON.parse(sessionStorage.getItem(resumeKey) || "null"); } catch {}
+  if (!resume || !/^[A-Z]{4}$/.test(resume.code || "") ||
+      typeof resume.resumeToken !== "string" || !resume.resumeToken || resume.resumeToken.length > 256) resume = null;
+  function saveResume(value) {
+    resume = value;
+    try {
+      if (value) sessionStorage.setItem(resumeKey, JSON.stringify(value));
+      else sessionStorage.removeItem(resumeKey);
+    } catch { /* Reconnect still works in this tab without storage. */ }
+  }
+  const canvas = window.CrocCanvas.create({
+    root: document.querySelector("[data-croc-canvas]"),
+    onStroke: packet => canvasNet.send("stroke", packet),
+    onClear: () => canvasNet.send("clear_canvas", {}),
+  });
+  const canvasNet = window.CrocCanvasNetwork.create({widget:canvas, getSocket:()=>socket, notify:say});
   let topics = null, fetching = null, selectedTopic = null, bannerKind = "";
   let round = null, wordOptions = null, chosenWord = null, selfGuessedRound = null;
   let hintsLeft = 3, hints = [], guessFeedback = "";
@@ -47,7 +65,7 @@
   function currentPhase() { return room?.status === "playing" ? (room.phase || round?.phase || null) : null; }
   function isArtist() { return Boolean(room && playerId && room.artistId === playerId); }
   function syncButtons() {
-    const locked = Boolean(pending);
+    const locked = Boolean(pending || recovery);
     byId("create-submit").disabled = !online || locked || !selectedTopic || screen !== "create";
     byId("join-submit").disabled = !online || locked;
     document.querySelectorAll("[data-leave]").forEach((b) => { b.disabled = !online || locked; });
@@ -86,6 +104,11 @@
     });
     byId("portal-login-submit").disabled = !online || locked;
     byId("retry-result").disabled = !online || locked;
+    canvasNet.context({
+      id: room?.status === "playing" && screen === "game" ? currentRoundId() : null,
+      active: phase === "guessing", canDraw: Boolean(online && !recovery && open && isArtist() && phase === "guessing" && chosenWord),
+      isOnline: online && !recovery, actor:isArtist(),
+    });
   }
   function setConnection(status, label) {
     online = status === "online";
@@ -96,6 +119,8 @@
   const portalKey = "rudz.game.crocodile.portal.v1";
   let portalTicket = document.body.dataset.portalTicket || "";
   if (portalTicket) {
+    // A genuinely new portal launch must not adopt a previous room's token.
+    saveResume(null);
     // Replace the portal query string, but retain the launch across a refresh of this tab.
     try { sessionStorage.setItem(portalKey, portalTicket); } catch { /* still works until reload */ }
     history.replaceState(null, "", document.body.dataset.gameHome);
@@ -359,7 +384,7 @@
     else byId("word-options").replaceChildren();
     const current = byId("word-current");
     current.hidden = !(artistIsMe && (phase === "guessing" || activeWord));
-    if (!current.hidden) byId("artist-word").textContent = activeWord || "…";
+    byId("artist-word").textContent = current.hidden ? "" : activeWord || "…";
     byId("choosing-wait").hidden = !(!artistIsMe && choosing);
     byId("guess-panel").hidden = artistIsMe;
 
@@ -417,6 +442,7 @@
   }
   function resetGameState() {
     phaseClock = null; round = null; wordOptions = null; chosenWord = null; selfGuessedRound = null;
+    canvasNet.reset(); byId("artist-word").textContent = ""; byId("word-options").replaceChildren();
     hintsLeft = 3; hints = []; guessFeedback = ""; chatMessages = []; gameOver = null;
     portalResultState = null; setPortalLoginError("");
     const input = byId("guess-input"); if (input) input.value = "";
@@ -428,11 +454,14 @@
     pending = null; syncButtons();
   }
   function resetRoom() {
-    clearPending(); playerId = null; room = null; byId("copy-status").textContent = "";
+    // Clear identity before updating enabled controls; never revive a departed room.
+    playerId = null; room = null; deferredToken = null; recovery = null; saveResume(null);
+    clearPending(); byId("copy-status").textContent = "";
     resetGameState();
   }
   function enterIfReady() {
     if (!room || !playerId || !room.players.some((p) => p.id === playerId)) return;
+    if (deferredToken) {saveResume({code:room.code,resumeToken:deferredToken}); deferredToken = null;}
     clearPending(); say();
     if (room.status === "playing") { show("game"); renderGame(); }
     else if (gameOver) { show("results"); renderResults(); }
@@ -459,7 +488,13 @@
       }
       if (event === "leave_room") { resetRoom(); say(); show("home"); return; }
       if (typeof ack.playerId !== "string" || !ack.playerId) { recoverTimeout(req); return; }
-      playerId = ack.playerId; enterIfReady();
+      playerId = ack.playerId;
+      if (typeof ack.resumeToken === "string" && ack.resumeToken) {
+        const code = ack.code || room?.code || data?.code;
+        if (typeof code === "string" && /^[A-Z]{4}$/.test(code)) saveResume({code,resumeToken:ack.resumeToken});
+        else deferredToken = ack.resumeToken;
+      }
+      enterIfReady();
     };
     if (data === undefined) socket.emit(event, done);
     else socket.emit(event, data, done);
@@ -491,28 +526,110 @@
     if (!currentRoundId() || currentPhase() !== "choosing") return;
     command("choose_word", {roundId: currentRoundId(), optionId});
   }
+  function restoreRoom() {
+    if (!resume || !socket?.connected || recovery) return;
+    const saved = resume, task = {events:[], overflow:false};
+    recovery = task; setConnection("offline", msg.connecting);
+    say("Восстанавливаем связь с комнатой…", "network");
+    socket.timeout(8000).emit("resume_room", saved, (err, ack) => {
+      if (recovery !== task) return;
+      if (err || task.overflow) {
+        // The ACK may have been lost. The stable room grant permits another
+        // attempt without creating a duplicate participant.
+        recovery = null;
+        if (socket.connected) {socket.disconnect(); socket.connect();}
+        return;
+      }
+      if (!ack?.ok || !ack.room || ack.room.code !== saved.code ||
+          typeof ack.playerId !== "string" || !ack.room.players?.some(p=>p.id === ack.playerId)) {
+        resetRoom(); setConnection("online", msg.online); show("home");
+        say(ack?.message || "Не удалось восстановить комнату. Войди заново.");
+        return;
+      }
+      playerId = ack.playerId;
+      const snapshot = ack.room;
+      room = null; resetGameState();
+      room = snapshot; gameOver = null;
+      saveResume({code:room.code,resumeToken:ack.resumeToken || saved.resumeToken});
+      observePhaseClock(room);
+      if (room.status === "playing") {
+        round = {round:room.round, roundId:room.roundId, artistId:room.artistId, phase:room.phase, endsAt:room.endsAt};
+        if (isArtist()) {
+          wordOptions = ack.wordOptions?.roundId === room.roundId ? ack.wordOptions : null;
+          chosenWord = ack.chosenWord?.roundId === room.roundId ? ack.chosenWord.word : null;
+        } else {
+          hints = Array.isArray(ack.hints) ? ack.hints : [];
+          hintsLeft = Math.max(0, 3-hints.length);
+          selfGuessedRound = ack.guessed ? room.roundId : null;
+          guessFeedback = ack.guessed ? "Ты уже отгадал слово в этом раунде." : "";
+        }
+        show("game"); renderGame();
+        if (!canvasNet.restore(ack.canvas)) canvasNet.repair();
+      } else {
+        show("lobby"); renderRoom();
+      }
+      recovery = null;
+      setConnection("online", msg.online); say();
+      // The server joins the socket room before returning the private snapshot.
+      // Replay new events; an echoed round_started / older state must not erase
+      // private hints or the recovered drawing.
+      for (const [event, fn, data] of task.events) {
+        if (event === "round_started" && data?.roundId === snapshot.roundId) continue;
+        if (event === "room_state" && data?.serverNow != null &&
+            snapshot.serverNow != null && data.serverNow < snapshot.serverNow) continue;
+        if (event === "room_state" && data?.roundId === snapshot.roundId &&
+            snapshot.phase === "guessing" && data.phase === "choosing") continue;
+        fn(data);
+      }
+    });
+  }
+  function gameEvent(event, fn) {
+    socket.on(event, data => {
+      if (recovery) {
+        if (recovery.events.length < 1024) recovery.events.push([event,fn,data]);
+        else recovery.overflow = true;
+        return;
+      }
+      if (event === "room_state" || playerId) fn(data);
+    });
+  }
   function attachSocket() {
     if (typeof window.io !== "function") { setConnection("offline", msg.offline); say(msg.noClient); return; }
     socket = window.io("/", {auth: portalTicket ? {portalSession: portalTicket} : {}});
     socket.on("portal_state", showPortal);
     socket.on("connect", () => {
-      setConnection("online", msg.online); if (bannerKind === "network") say();
+      if (resume) restoreRoom();
+      else {setConnection("online", msg.online); if (bannerKind === "network") say();}
       if (portalTicket) socket.emit("portal_pending");
     });
     socket.on("connect_error", () => { setConnection("offline", msg.connecting); if (!notice.textContent || bannerKind === "network") say(msg.connectionError, "network"); });
     socket.on("disconnect", () => {
       const interrupted = Boolean(room || playerId || pending || screen === "lobby" || screen === "game" || screen === "results");
-      portalHistory.clear(); lastSavedResult = null;
-      setConnection("offline", msg.connecting); resetRoom(); renderPortalResult();
+      portalHistory.clear(); lastSavedResult = null; recovery = null;
+      setConnection("offline", msg.connecting); clearPending(); renderPortalResult();
+      if (resume) { canvasNet.suspend(); say("Восстанавливаем связь с комнатой…", "network"); return; }
+      resetRoom();
       if (interrupted) { show("home"); say(msg.disconnected); }
     });
     socket.on("room_error", (e) => { if (pending) say(e?.message || msg.errors[e?.code] || msg.failure); });
-    socket.on("room_state", (s) => {
+    socket.on("room_replaced", () => {
+      resetRoom(); show("home"); say("Эта комната открыта в другой вкладке.");
+    });
+    gameEvent("stroke", data => canvasNet.receive("stroke",data,isArtist()));
+    gameEvent("clear_canvas", data => canvasNet.receive("clear_canvas",data,isArtist()));
+    gameEvent("canvas_state", data => canvasNet.restore(data));
+    gameEvent("room_state", (s) => {
       if (!s || typeof s.code !== "string" || !Array.isArray(s.players)) return;
       if (room && room.code !== s.code) return;
       if (!pending && !playerId) return;
       if (pending?.event === "leave_room") return;
+      const previousRound = currentRoundId();
       room = s; observePhaseClock(s);
+      if (s.status === "playing" && previousRound && previousRound !== s.roundId) {
+        wordOptions = chosenWord = selfGuessedRound = null;
+        hints = []; hintsLeft = 3; guessFeedback = "";
+      }
+      if (deferredToken && playerId) {saveResume({code:s.code,resumeToken:deferredToken}); deferredToken = null;}
       if (s.status === "playing") {
         round = {...(round || {}), round: s.round, roundId: s.roundId, artistId: s.artistId, phase: s.phase, endsAt: s.endsAt};
         if (screen !== "game") show("game");
@@ -522,9 +639,9 @@
         else { show("lobby"); renderRoom(); }
       } else if (screen === "lobby") {
         renderRoom();
-      }
+      } else if (playerId) enterIfReady();
     });
-    socket.on("round_started", (payload) => {
+    gameEvent("round_started", (payload) => {
       if (!payload || typeof payload.roundId !== "string") return;
       observePhaseClock(payload);
       byId("guess-input").value = "";
@@ -546,30 +663,31 @@
       renderHints();
       show("game"); renderGame();
     });
-    socket.on("word_options", (payload) => {
-      if (!payload || !Array.isArray(payload.options)) return;
+    gameEvent("word_options", (payload) => {
+      if (!payload || payload.roundId !== currentRoundId() || !isArtist() || !Array.isArray(payload.options)) return;
       wordOptions = payload; renderGame();
     });
-    socket.on("chosen_word", (payload) => {
-      if (!payload || typeof payload.word !== "string") return;
+    gameEvent("chosen_word", (payload) => {
+      if (!payload || payload.roundId !== currentRoundId() || !isArtist() || typeof payload.word !== "string") return;
       chosenWord = payload.word;
       if (wordOptions && wordOptions.roundId === payload.roundId) wordOptions = {...wordOptions, chosenId: payload.optionId};
       if (round && round.roundId === payload.roundId) round = {...round, phase: "guessing", endsAt: room?.endsAt ?? round.endsAt};
       if (payload.auto) addChat({kind: "system", text: "Время на выбор вышло — слово выбрал сервер."});
       renderGame();
     });
-    socket.on("round_ended", (payload) => {
-      if (!payload) return;
+    gameEvent("round_ended", (payload) => {
+      if (!payload || (payload.roundId && payload.roundId !== currentRoundId())) return;
+      canvasNet.context({id:currentRoundId(),active:false,canDraw:false,isOnline:online});
       if (payload.word) addChat({kind: "system", text: "Раунд " + payload.round + " завершён. Слово: " + payload.word + "."});
       if (payload.reason === "timeout") addChat({kind: "system", text: "Время вышло."});
     });
-    socket.on("hint", (payload) => {
-      if (!payload) return;
+    gameEvent("hint", (payload) => {
+      if (!payload || (payload.roundId && payload.roundId !== currentRoundId()) || isArtist()) return;
       hintsLeft = typeof payload.remaining === "number" ? payload.remaining : hintsLeft;
-      hints = [...hints, payload];
+      if (!hints.some(item => item.index === payload.index)) hints = [...hints, payload];
       renderHints(); renderGame();
     });
-    socket.on("guess_result", (payload) => {
+    gameEvent("guess_result", (payload) => {
       if (!payload) return;
       if (payload.correct) {
         selfGuessedRound = currentRoundId();
@@ -584,7 +702,7 @@
       }
       syncButtons();
     });
-    socket.on("guess_made", (payload) => {
+    gameEvent("guess_made", (payload) => {
       if (!payload) return;
       if (payload.correct) addChat({kind: "correct", text: payload.name + " угадал(а) слово!"});
       else addChat({kind: "guess", name: payload.name, text: payload.text || "…"});
@@ -603,14 +721,14 @@
       if (!portalResultState || result.matchId === gameOver?.matchId) portalResultState = result;
       renderPortalResult();
     });
-    socket.on("game_over", (payload) => {
+    gameEvent("game_over", (payload) => {
       if (!payload || !Array.isArray(payload.players)) return;
       gameOver = payload; round = null;
       portalResultState = null; setPortalLoginError("");
       if (room) room = {...room, status: "lobby"};
       show("results"); renderResults();
     });
-    if (socket.connected) setConnection("online", msg.online);
+    if (socket.connected) { if (resume) restoreRoom(); else setConnection("online", msg.online); }
   }
   function open(next) {
     if (!validName()) return;

@@ -1,0 +1,21 @@
+.croc-canvas { min-width:0; color:var(--ink,#193d30) }
+.croc-canvas [hidden] { display:none!important }
+.croc-canvas__frame { width:100%; aspect-ratio:4/3; position:relative; background:white; outline:1px solid var(--line,#d5d7be); border-radius:10px; overflow:hidden }
+.croc-canvas__paper { position:absolute; inset:0; display:block; width:100%; height:100%; touch-action:auto }
+.croc-canvas[data-drawing] .croc-canvas__paper { cursor:crosshair; touch-action:none; user-select:none; -webkit-user-select:none }
+.croc-canvas__status { margin:.55rem 0; color:var(--mid,#4a634e); font-size:.9rem }
+.croc-canvas__tools { padding:.7rem; display:grid; gap:.65rem; color:var(--ink,#193d30); background:var(--paper,#fffaf0); border:1px solid var(--line,#d5d7be); border-radius:14px }
+.croc-canvas__row,.croc-canvas__palette,.croc-canvas__sizes,.croc-canvas__confirm { display:flex; align-items:center; gap:4px; flex-wrap:wrap }
+.croc-canvas__legend { margin:0 0 2px; font-size:.78rem; font-weight:700; color:var(--mid,#4a634e) }
+.croc-canvas__tools button { box-sizing:border-box; min-width:44px; min-height:44px; padding:4px 7px; display:inline-flex; align-items:center; justify-content:center; gap:4px; border:1px solid var(--line,#d5d7be); border-radius:9px; background:white; color:inherit; font:inherit; font-size:.875rem; cursor:pointer; transition:background .12s,box-shadow .12s }
+.croc-canvas__tools button[aria-pressed=true] { border-color:var(--forest,#174a35); box-shadow:inset 0 0 0 2px var(--forest,#174a35); background:#eaf0db }
+.croc-canvas__tools button:focus-visible { outline:3px solid var(--forest,#174a35); outline-offset:1px }
+.croc-canvas__tools svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.croc-canvas__tools [data-clear] { color:#802e25 }
+.croc-canvas__confirm { padding:8px; border:1px solid #cdad88; border-radius:8px; background:#fff1d9 }
+.croc-canvas__confirm strong { font-size:.9rem; margin-right:4px }
+.croc-canvas__swatch { display:block; width:24px; height:24px; border:1px solid #676d60; border-radius:50%; background:var(--swatch) }
+.croc-canvas__sample { display:block; width:var(--sample); height:var(--sample); border-radius:50%; background:var(--ink,#193d30) }
+@media (hover:hover) { .croc-canvas__tools button:hover { background:#f0f2e4 } }
+@media (prefers-reduced-motion:reduce) { .croc-canvas__tools button { transition:none } }
+@media (forced-colors:active) { .croc-canvas__swatch { forced-color-adjust:none } .croc-canvas__tools button[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-3px } }

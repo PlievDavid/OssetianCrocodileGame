@@ -9,9 +9,12 @@
   <meta name="theme-color" content="#184936">
   <title>Осетинский Крокодил · Рудзынг</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='game/badge.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='game/canvas/canvas.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='game/game.css') }}">
   <script defer src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/ru.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='game/canvas/canvas.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='game/canvas/network.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/game.js') }}"></script>
 </head>
 <body{% if portal_ticket %} data-portal-ticket="{{ portal_ticket }}" data-game-home="{{ url_for('index') }}"{% endif %} data-icons="{{ url_for('static', filename='game/icons.svg') }}">
@@ -101,9 +104,7 @@
             </div>
             <div class="game-layout">
               <div class="game-main" tabindex="0" role="region" aria-label="Поле и действия раунда">
-                <div id="canvas-placeholder" class="canvas-placeholder" role="img" aria-label="Поле для рисунка">
-                  <span>Поле для рисунка</span><small>Рисование пока недоступно</small>
-                </div>
+                {% include "game/components/canvas.html" %}
                 <div id="choice-panel" class="game-panel" hidden>
                   <h3>Выбери слово</h3>
                   <p class="field-hint">Эти варианты видит только художник. Через 15 секунд сервер выберет первый.</p>

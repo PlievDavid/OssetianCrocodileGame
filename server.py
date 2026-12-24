@@ -38,7 +38,8 @@ def create_app(database_url=None):
             for item in missions.draw(code, topic)
         ]
 
-    socketio = SocketIO(app, async_mode="threading")
+    # Bound drawing ingress before decoding potentially huge Socket.IO payloads.
+    socketio = SocketIO(app, async_mode="threading", max_http_buffer_size=64 * 1024)
     install_portal(app, socketio)
     app.extensions["portal_results"] = PortalResults(app.config, missions.transaction)
     app.extensions["rooms"] = register_events(
@@ -49,6 +50,7 @@ def create_app(database_url=None):
         resolve_launch=current_launch,
         launches=app.extensions["portal_launches"],
         portal_results=app.extensions["portal_results"],
+        resume_grace=os.environ.get("CROCODILE_RESUME_GRACE_SECONDS", "120"),
     )
 
     @app.get("/")

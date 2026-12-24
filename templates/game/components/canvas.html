@@ -1,0 +1,25 @@
+<section class="croc-canvas" data-croc-canvas aria-label="Поле для рисования">
+  <div class="croc-canvas__frame">
+    <canvas class="croc-canvas__paper" data-paper width="400" height="300" role="img" aria-label="Общий рисунок этого раунда">Общий рисунок этого раунда</canvas>
+  </div>
+  <p class="croc-canvas__status" data-canvas-status>Ожидаем начала раунда.</p>
+  <div class="croc-canvas__tools" data-tools role="group" aria-label="Инструменты художника" hidden>
+    <div class="croc-canvas__row">
+      <button type="button" data-tool="brush" title="Рисовать кистью" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 14 9-11 4 3-10 10M5 16c-2 1-1 4-3 5 4 1 8-1 7-4-1-2-2-2-4-1Z"/></svg>Кисть
+      </button>
+      <button type="button" data-tool="eraser" title="Стирать ластиком" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 13 10-10 8 8-10 10H9l-6-6Zm4-4 8 8m-5 4h11"/></svg>Ластик
+      </button>
+      <button type="button" data-clear title="Очистить весь рисунок">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>Очистить
+      </button>
+    </div>
+    <div class="croc-canvas__confirm" data-confirm-box role="group" aria-label="Подтверждение очистки" hidden>
+      <strong>Стереть весь рисунок?</strong>
+      <button type="button" data-cancel>Отмена</button><button type="button" data-confirm>Да, стереть</button>
+    </div>
+    <div role="group" aria-label="Цвет кисти"><p class="croc-canvas__legend">Цвет</p><div data-colors class="croc-canvas__palette"></div></div>
+    <div role="group" aria-label="Толщина линии"><p class="croc-canvas__legend">Толщина</p><div data-widths class="croc-canvas__sizes"></div></div>
+  </div>
+</section>

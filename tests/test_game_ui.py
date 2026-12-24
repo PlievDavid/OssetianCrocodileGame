@@ -53,7 +53,7 @@ class GamePageTests(unittest.TestCase):
         scripts = self.page.nodes("script")
         self.assertEqual(
             [urlsplit(s["src"]).path.rsplit("/", 1)[-1] for s in scripts],
-            ["socket.io.min.js", "ru.js", "game.js"],
+            ["socket.io.min.js", "ru.js", "canvas.js", "network.js", "game.js"],
         )
         self.assertTrue(all("defer" in s for s in scripts))
         urls = {s["src"] for s in scripts}
@@ -90,6 +90,21 @@ class GamePageTests(unittest.TestCase):
         ):
             with self.subTest(element_id=element_id):
                 self.assertIn(element_id, ids)
+
+    def test_canvas_template_contains_real_paper_and_private_tools(self):
+        papers = [e for e in self.page.nodes("canvas") if "data-paper" in e]
+        self.assertEqual(len(papers), 1)
+        self.assertEqual((papers[0]["width"], papers[0]["height"]), ("400", "300"))
+        tools = [e for _, e in self.page.elements if "data-tools" in e]
+        self.assertEqual(len(tools), 1)
+        self.assertIn("hidden", tools[0])
+        confirms = [e for _, e in self.page.elements if "data-confirm-box" in e]
+        self.assertEqual(len(confirms), 1)
+        self.assertIn("hidden", confirms[0])
+        self.assertEqual({e["data-tool"] for e in self.page.nodes("button") if "data-tool" in e},
+                         {"brush", "eraser"})
+        self.assertTrue(any("data-clear" in e for e in self.page.nodes("button")))
+        self.assertTrue(any("data-confirm" in e for e in self.page.nodes("button")))
 
     def test_no_fake_players_controls_or_start_action_before_a3(self):
         buttons = {b["id"]: b for b in self.page.nodes("button") if "id" in b}
