@@ -1,7 +1,7 @@
 // End-to-end drawing + Rudzyng API QA. Uses the exact official loopback fixture.
  // Required: CROCODILE_OFFICIAL_TEMPLATE path to untouched f05d3c4 checkout;
  // CROCODILE_PYTHON, CROCODILE_PLAYWRIGHT_PATH, CROCODILE_CHROMIUM_PATH.
- // node tests/drawing_portal_browser.cjs [output-directory]. Ports 53450-53453 only.
+ // node tests/drawing_portal_browser.cjs [output-directory]. Default ports 53450-53453, configurable with CROCODILE_DRAWING_PORT_BASE.
  // All accounts and data are public OFFICIAL TEST FIXTURES, never production.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), http=require("node:http");
 const {spawn}=require("node:child_process");
@@ -9,7 +9,9 @@ const {chromium}=require(process.env.CROCODILE_PLAYWRIGHT_PATH);
 const root=path.resolve(__dirname,".."), dir=path.resolve(process.argv[2]||path.join(root,"output","drawing-portal"));
 fs.mkdirSync(dir,{recursive:true});
 const label="drawing-portal";
-const ports={game:53450,portal:53451,proxy:53452,edit:53453};
+const firstPort=Number(process.env.CROCODILE_DRAWING_PORT_BASE||53450);
+assert.ok(Number.isInteger(firstPort)&&firstPort>=1024&&firstPort<=65532,"Choose four consecutive local test ports");
+const ports={game:firstPort,portal:firstPort+1,proxy:firstPort+2,edit:firstPort+3};
 const template=path.resolve(process.env.CROCODILE_OFFICIAL_TEMPLATE||"");
 assert.ok(process.env.CROCODILE_OFFICIAL_TEMPLATE,"Set CROCODILE_OFFICIAL_TEMPLATE to the official test checkout");
 const {execFileSync}=require("node:child_process");
