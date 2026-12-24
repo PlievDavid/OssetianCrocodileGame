@@ -12,6 +12,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from .models import Base, Category, Mission
 
@@ -67,7 +68,12 @@ class MissionStore:
         resource = files(__package__).joinpath("seed.json")
         seed = json.loads(resource.read_text(encoding="utf-8"))
         with self._lock, self.engine.begin() as connection:
-            Base.metadata.create_all(connection)
+            # The game and editor can bootstrap the same empty SQLite file together.
+            # A separate existence check followed by CREATE races across processes.
+            for table in Base.metadata.sorted_tables:
+                connection.execute(CreateTable(table, if_not_exists=True))
+                for index in table.indexes:
+                    connection.execute(CreateIndex(index, if_not_exists=True))
             connection.execute(
                 insert(Category).on_conflict_do_nothing(index_elements=["id"]),
                 seed["categories"],
