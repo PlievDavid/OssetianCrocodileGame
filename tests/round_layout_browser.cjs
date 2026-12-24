@@ -5,7 +5,7 @@ const base=process.argv[2]||'http://127.0.0.1:53530';assert.equal(new URL(base).
 const out=process.env.CROCODILE_ROUND_LAYOUT_OUTPUT||path.resolve(__dirname,'../output/playwright/round-layout');
 const strict=process.env.CROCODILE_ROUND_LAYOUT_STRICT!=='0';
 const desktop=[[1280,720],[1366,768],[1440,900]],mobile=[[320,568],[360,640],[568,320],[768,1024]];
-const evidence=[],translationChecks=[],failures=[],errors=[];
+const evidence=[],translationChecks=[],menuChecks=[],insertionChecks=[],failures=[],errors=[];
 async function snapshot(page,label,size,role,round,isMobile=false){
   const [w,h]=size;await page.setViewportSize({width:w,height:h});
   await page.evaluate(()=>{window.scrollTo(0,0);for(const n of document.querySelectorAll('.room-card, .card-inner, #screen-game, .game-main, .game-side, #score-list, #chat-log')){n.scrollTop=0;n.scrollLeft=0;}});
@@ -24,12 +24,13 @@ async function snapshot(page,label,size,role,round,isMobile=false){
     const regions={};for(const sel of ['.room-card','.card-inner','#screen-game','.game-main','.game-side','#score-list','#chat-log']){const el=document.querySelector(sel);regions[sel]={...rect(el),sw:el.scrollWidth,cw:el.clientWidth,sh:el.scrollHeight,ch:el.clientHeight,xscroll:el.scrollLeft,yscroll:el.scrollTop};}
     const number=document.querySelector('#round-number'),cs=getComputedStyle(number),range=document.createRange();range.selectNodeContents(number);
     const numberText=range.getBoundingClientRect(),nr=number.getBoundingClientRect(),label=number.parentElement,lr=label.getBoundingClientRect();
-    return {viewport:[innerWidth,innerHeight],document:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],scroll:[scrollX,scrollY],targets,regions,number:{text:number.textContent,...rect(number),background:cs.backgroundColor,lineHeight:cs.lineHeight,fontSize:cs.fontSize,rangeHeight:numberText.height,rangeTop:numberText.top,eyebrowTop:lr.top,eyebrowBottom:lr.bottom,aligned:nr.height>=numberText.height*.75&&numberText.top>=lr.top-1&&numberText.bottom<=lr.bottom+1&&cs.backgroundColor==='rgba(0, 0, 0, 0)'},mascot: Boolean(document.querySelector('.poster-art img')?.getClientRects().length),poster:Boolean(document.querySelector('.poster')?.getClientRects().length),brand:Boolean(document.querySelector('.brand')?.getClientRects().length),hasTouch:navigator.maxTouchPoints>0,isMobile};
+    return {viewport:[innerWidth,innerHeight],document:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],scroll:[scrollX,scrollY],targets,regions,number:{text:number.textContent,...rect(number),background:cs.backgroundColor,lineHeight:cs.lineHeight,fontSize:cs.fontSize,rangeHeight:numberText.height,rangeTop:numberText.top,eyebrowTop:lr.top,eyebrowBottom:lr.bottom,aligned:nr.height>=numberText.height*.75&&numberText.top>=lr.top-1&&numberText.bottom<=lr.bottom+1&&cs.backgroundColor==='rgba(0, 0, 0, 0)'},mascot: Boolean(document.querySelector('.poster-art img')?.getClientRects().length),poster:Boolean(document.querySelector('.poster')?.getClientRects().length),brand:Boolean(document.querySelector('.brand')?.getClientRects().length),masthead:Boolean(document.querySelector('#poster-title')?.getClientRects().length),hasTouch:navigator.maxTouchPoints>0,isMobile};
   },{role,isMobile});
   const bad=[];
   if(facts.document[0]>w+1||facts.document[1]>h+1||facts.scroll.some(v=>Math.abs(v)>1))bad.push('document overflow');
   if(facts.number.text!==String(round)||!facts.number.aligned)bad.push(`round number h=${facts.number.h}, text=${facts.number.rangeHeight}, bg=${facts.number.background}`);
   if(facts.mascot)bad.push('mascot visible during game');
+  if(isMobile&&!facts.masthead)bad.push('mobile game masthead hidden');
   const tools=Object.entries(facts.targets).filter(([k])=>k.startsWith('tool-'));
   if(role==='artist'&&tools.length!==20)bad.push(`tools ${tools.length}/20`);
   const board=facts.targets['[data-paper]'];if(!board.visible||Math.abs(board.w/board.h-4/3)>.02)bad.push('board aspect');
@@ -57,7 +58,7 @@ async function testTranslation(page,round,touch){
   const cards=page.locator('#word-options .artist-option-card');
   if(!await cards.count())return; // exact baseline has no translation UI yet.
   assert.equal(await cards.count(),3);
-  const choices=touch?mobile:(round===1?desktop:[desktop[0]]);
+  const choices=touch?mobile:desktop;
   const original=page.viewportSize();
   for(const [w,h] of choices){
     await page.setViewportSize({width:w,height:h});
@@ -74,7 +75,7 @@ async function testTranslation(page,round,touch){
     assert.equal(await page.locator('#word-options .artist-translation[open]').count(),1);
     assert.ok(await page.locator('#choice-panel').isVisible(),'translation selected a word');
     const touchKeys=[];
-    for(const selector of ['.artist-option-card:first-child .word-option','.artist-option-card:last-child .word-option','.artist-option-card:first-child summary','.artist-option-card:first-child .artist-translation-text']){
+    for(const selector of ['.artist-option-card:first-child .word-option','.artist-option-card:last-child .word-option','.artist-option-card:first-child summary','.artist-option-card:nth-child(2) summary','.artist-option-card:last-child summary','.artist-option-card:first-child .artist-translation-text']){
       const el=page.locator('#word-options '+selector);if(touch)await el.scrollIntoViewIfNeeded();
       const m=await el.evaluate(el=>{const r=el.getBoundingClientRect();return {selector:el.tagName,w:r.width,h:r.height,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),page:[scrollX,scrollY]};});
       assert.ok(m.hit&&m.page.every(n=>n===0),`translation control ${selector} ${w}x${h}: ${JSON.stringify(m)}`);touchKeys.push(m);
@@ -92,21 +93,40 @@ async function testTranslation(page,round,touch){
   }
   await page.setViewportSize(original);
 }
+async function menu(page,state){
+  const facts=await page.evaluate(()=>{
+    const mascot=document.querySelector('.poster-art img'),title=document.querySelector('#poster-title');
+    const r=mascot.getBoundingClientRect();return {w:r.width,h:r.height,mascot:mascot.getClientRects().length>0&&r.width>0&&r.height>0,masthead:title.getClientRects().length>0};
+  });
+  assert.ok(facts.mascot&&facts.masthead,`${state}: mascot or title disappeared outside game`);
+  menuChecks.push({state,...facts,viewport:page.viewportSize()});
+  await page.screenshot({path:path.join(out,'menu-'+state+'.png'),animations:'disabled'});
+}
+async function insertion(page,input,touch,tag){
+  const key=page.locator(`[data-ossetian-target="${input}"]`);if(!await key.count())return;
+  const el=page.locator('#'+input);await el.fill('тест');
+  await el.evaluate(el=>{el.focus();el.setSelectionRange(1,1);});
+  if(touch)await key.tap();else await key.click();
+  assert.equal(await el.inputValue(),'тӕест',`${tag}: real ӕ button insertion`);
+  const scroll=await page.evaluate(()=>[scrollX,scrollY]);assert.deepEqual(scroll,[0,0]);
+  insertionChecks.push({tag,touch,viewport:page.viewportSize(),value:await el.inputValue(),scroll});
+  await el.fill('тест');
+}
 async function main(){
   fs.mkdirSync(out,{recursive:true});
   const browser=await chromium.launch(process.env.CROCODILE_CHROMIUM_EXECUTABLE?{executablePath:process.env.CROCODILE_CHROMIUM_EXECUTABLE}:{channel:'msedge'});
   const players=[];
   try{
-    for(let i=0;i<3;i++){const touch=i===2;const ctx=await browser.newContext({viewport:{width:touch?360:1280,height:touch?640:720},isMobile:touch,hasTouch:touch,deviceScaleFactor:touch?3:1,reducedMotion:'reduce'});await ctx.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());const p=await ctx.newPage();p.setDefaultTimeout(15000);p.on('pageerror',err=>errors.push(err.message));players.push(p);await p.goto(base);await p.locator('#player-name').fill('Игрок '+(i+1));if(!i){await p.locator('#open-create').click();await p.locator('#topics label').first().click();await p.locator('#create-submit').click();}else{await p.locator('#open-join').click();await p.locator('#room-code-input').fill(await players[0].locator('#lobby-code').innerText());await p.locator('#join-submit').click();}await p.locator('#screen-lobby').waitFor();}
+    for(let i=0;i<3;i++){const touch=i===2;const ctx=await browser.newContext({viewport:{width:touch?360:1280,height:touch?640:720},isMobile:touch,hasTouch:touch,deviceScaleFactor:touch?3:1,reducedMotion:'reduce'});await ctx.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());const p=await ctx.newPage();p.setDefaultTimeout(15000);p.on('pageerror',err=>errors.push(err.message));players.push(p);await p.goto(base);if(i===0||i===2){await menu(p,i===0?'desktop-home':'mobile-home');await insertion(p,'player-name',touch,i===0?'desktop-name':'mobile-name');}await p.locator('#player-name').fill('Игрок '+(i+1));if(!i){await p.locator('#open-create').click();await p.locator('#topics label').first().click();await menu(p,'desktop-create');await p.locator('#create-submit').click();}else{await p.locator('#open-join').click();await p.locator('#room-code-input').fill(await players[0].locator('#lobby-code').innerText());await p.locator('#join-submit').click();}await p.locator('#screen-lobby').waitFor();if(i===0||i===2)await menu(p,i===0?'desktop-lobby':'mobile-lobby');}
     await players[0].waitForFunction(()=>document.querySelectorAll('#player-list li').length===3);await players[0].locator('#start-game').click();
     for(let n=1;n<=3;n++){
       const a=players[n-1];const opt=a.locator('#word-options .word-option').first();await opt.waitFor();await testTranslation(a,n,n===3);const word=(await opt.innerText()).trim();await opt.click();await a.locator('[data-tools]').waitFor();
       const others=players.filter(p=>p!==a);await Promise.all(others.map(p=>p.waitForFunction(()=>!document.querySelector('#guess-input').disabled)));
       if(n===1||n===2){
         const g=others.find(p=>p!==players[2]);await g.locator('#guess-input').fill('тест');
-        for(const size of desktop){await snapshot(a,`round${n}-desktop-artist`,size,'artist',n);await snapshot(g,`round${n}-desktop-guesser`,size,'guesser',n);}
+        for(const size of desktop){await snapshot(a,`round${n}-desktop-artist`,size,'artist',n);await snapshot(g,`round${n}-desktop-guesser`,size,'guesser',n);await insertion(g,'guess-input',false,`round${n}-desktop-guess-${size.join('x')}`);}
         await a.setViewportSize({width:1280,height:720});await a.locator('[data-tool="brush"]').click();await line(a,false,.33);await Promise.all(players.map(p=>pixel(p,.33)));
-        if(n===1)for(const size of mobile)await snapshot(players[2],'round1-mobile-guesser',size,'guesser',n,true);
+        if(n===1)for(const size of mobile){await snapshot(players[2],'round1-mobile-guesser',size,'guesser',n,true);await insertion(players[2],'guess-input',true,`round1-mobile-guess-${size.join('x')}`);}
       }else{
         for(let i=0;i<mobile.length;i++){await snapshot(a,'round3-mobile-artist',mobile[i],'artist',n,true);await a.locator('[data-tool="brush"]').click();const y=.15+.2*i;await line(a,true,y);await Promise.all(players.map(p=>pixel(p,y)));}
       }
@@ -115,6 +135,6 @@ async function main(){
     await players[0].locator('#screen-results').waitFor();assert.deepEqual(errors,[]);
     console.log(`COMPLETE ${evidence.length} measured states, ${failures.length} failure conditions, ${translationChecks.length} translation layout scenarios, desktop mouse and four mobile touch lines replicated to 3 players, real three rounds, Edge ${browser.version()}`);
     if(strict)assert.deepEqual(failures,[],'round layout');
-  }finally{fs.writeFileSync(path.join(out,'measurements.json'),JSON.stringify({evidence,translationChecks,failures,errors},null,2));await browser.close();}
+  }finally{fs.writeFileSync(path.join(out,'measurements.json'),JSON.stringify({evidence,translationChecks,menuChecks,insertionChecks,failures,errors},null,2));await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
