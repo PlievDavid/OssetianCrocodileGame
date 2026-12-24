@@ -129,6 +129,15 @@ class PortalResults:
                 if not claimed:
                     continue
                 try:
+                    # Session bindings can change on the portal. Recheck the
+                    # authenticated account immediately before each POST.
+                    # The portal still must guarantee binding across GET/POST.
+                    try:
+                        verified = client.read_profile(*self._target(), launch.session_id)
+                    except client.PortalError as exc:
+                        raise client.PointsNotApplied("profile could not be verified") from exc
+                    if verified is None or str(verified.user_id) != str(launch.profile.user_id):
+                        raise client.PointsNotApplied("session identity changed")
                     client.send_points(*self._target(), launch.session_id, row["mission"],
                                        row["points"], row["delta"])
                 except client.PointsNotApplied:

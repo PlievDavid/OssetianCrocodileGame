@@ -57,7 +57,12 @@ class PortalStub(BaseHTTPRequestHandler):
                 body.get("login"),
                 body.get("password"),
             ))
-            self.reply(200, {} if account is None else account)
+            if account is None:
+                self.reply(200, {})
+            else:
+                returned = account.get("sessionId", body["sessionId"])
+                self.server.profiles[returned] = account
+                self.reply(200, {"sessionId": returned, **account})
             return
         if self.path.startswith("/api/sessions/") and self.path.endswith("/points"):
             if self.server.lose_next_ack and self.path == "/api/sessions/alice/points":
@@ -70,7 +75,12 @@ class PortalStub(BaseHTTPRequestHandler):
                 self.server.fail_points -= 1
                 self.reply(self.server.points_error_status, {"error": "down"})
                 return
-            self.reply(200, {"saved": True})
+            rebinding = self.server.rebind_after_points
+            if rebinding and self.path == f"/api/sessions/{rebinding[0]}/points":
+                # Set before the request handler returns, visible to the next GET.
+                self.server.profiles[rebinding[0]] = rebinding[1]
+                self.server.rebind_after_points = None
+            self.reply(200, self.server.points_receipt)
             return
         self.send_error(404)
 
@@ -109,6 +119,8 @@ class PortalResultTests(unittest.TestCase):
         self.stub.lose_next_ack = False
         self.stub.applied_before_disconnect = 0
         self.stub.points_error_status = 429  # explicitly rejected; retry is safe
+        self.stub.points_receipt = {"result": "points saved", "Points": 10}
+        self.stub.rebind_after_points = None
         self.stub.profiles = {
             "alice": {"UserId": 10, "Name": "Алиса", "Points": 5},
             "bob": {"userId": 11, "name": "Боб", "points": 0},
@@ -245,8 +257,8 @@ class PortalResultTests(unittest.TestCase):
             self.assertEqual(key, "fixture-key")
             self.assertIs(type(body["missionId"]), int)
             self.assertEqual(body["points"], 3)
-            self.assertIs(type(body["deltaTime"]), int)
-            self.assertGreaterEqual(body["deltaTime"], 0)
+            self.assertIs(type(body["deltatime"]), int)
+            self.assertGreaterEqual(body["deltatime"], 0)
         self.assertEqual(self.results.sent_count - sent_before, 4)
         # The portal API is called only for authenticated profiles.
         self.assertFalse(any(call[1] == "/api/sessions/guest/points"
@@ -291,7 +303,7 @@ class PortalResultTests(unittest.TestCase):
                 self.assertTrue(clients[index].emit("guess", {
                     "roundId": rid, "answer": word.word}, callback=True)["ok"])
                 expected[sessions[index]].append({
-                    "missionId": word.id, "points": award, "deltaTime": int(elapsed)})
+                    "missionId": word.id, "points": award, "deltatime": int(elapsed)})
             if artist == 2:
                 # The remaining guesser fails until timeout. No phantom award.
                 clients[0].emit("guess", {"roundId": rid, "answer": "not the word"}, callback=True)
@@ -312,7 +324,7 @@ class PortalResultTests(unittest.TestCase):
                                  ("saved", (2, 6, 3)[i], len(expected[session])))
                 posts = self.point_calls(session)
                 self.assertEqual([body for _, _, _, body in posts], expected[session])
-                self.assertTrue(all(type(body["deltaTime"]) is int for _, _, _, body in posts))
+                self.assertTrue(all(type(body["deltatime"]) is int for _, _, _, body in posts))
                 self.assertTrue(all(key == "fixture-key" for _, _, key, _ in posts))
         self.assertEqual(len(self.point_calls()), 5)
 
@@ -374,7 +386,7 @@ class PortalResultTests(unittest.TestCase):
         self.assertEqual(len(guest_calls), 2)
         self.assertEqual(sorted(call[3]["points"] for call in guest_calls),
                          [2, 3])
-        self.assertTrue(all(type(call[3]["deltaTime"]) is int
+        self.assertTrue(all(type(call[3]["deltatime"]) is int
                             for call in guest_calls))
         self.assertEqual(self.stub.calls[-1][1], "/api/sessions/guest/points")
 
@@ -419,7 +431,7 @@ class PortalResultTests(unittest.TestCase):
         retry = clients[0].emit("retry_result", callback=True)
         self.assertTrue(retry["ok"])
         self.assertTrue(retry["saved"])
-        self.assertEqual(len(self.stub.calls), before + 2)
+        self.assertEqual(len(self.stub.calls), before + 4)
         saved = self.payloads(clients[0], "portal_result")[-1]
         self.assertEqual(saved["state"], "saved")
         self.assertEqual(saved["submitted"], 2)
@@ -513,6 +525,114 @@ class PortalResultTests(unittest.TestCase):
         for _ in range(2):
             self.assertFalse(clients[0].emit("retry_result", callback=True)["saved"])
         self.assertEqual(len(self.point_calls("alice")), 2)
+
+    def test_official_api_root_or_terminal_api_prefix(self):
+        base, key = self.app.config["PORTAL_BASE_URL"], self.app.config["PORTAL_API_KEY"]
+        for suffix in ("", "/", "/api", "/api/"):
+            with self.subTest(suffix=suffix):
+                profile = portal_client.read_profile(base + suffix, key, "alice")
+                self.assertEqual(profile.user_id, 10)
+                self.assertEqual(self.stub.calls[-1][1], "/api/sessions/alice")
+        self.assertFalse(any("/api/api/" in call[1] for call in self.stub.calls))
+
+    def test_account_reassignment_before_delivery_never_credits_new_owner(self):
+        clients, ids, code = self.setup_match([
+            "?sessionId=alice", "?sessionId=bob", "?sessionId=guest"])
+        original = self.stub.profiles["alice"]
+        replacement = {"userId": 99, "name": "Other", "points": 0}
+        self.stub.profiles["alice"] = replacement
+        self.play_match(clients, ids, code)
+        result = self.payloads(clients[0], "portal_result")[-1]
+        self.assertEqual((result["state"], result["pending"], result["unconfirmed"]),
+                         ("error", 2, 0))
+        self.assertEqual(self.point_calls("alice"), [])
+        self.assertEqual(len(self.point_calls("bob")), 2)
+        newer = self.client(self.launch("?sessionId=alice"))
+        newer.emit("portal_pending", callback=True)
+        self.assertEqual(self.payloads(newer, "portal_result"), [])
+        self.assertFalse(newer.emit("retry_result", {"matchId": result["matchId"]},
+                                   callback=True)["saved"])
+        self.assertEqual(self.point_calls("alice"), [])
+        self.stub.profiles["alice"] = original
+        self.assertTrue(clients[0].emit("retry_result", callback=True)["saved"])
+        self.assertEqual(len(self.point_calls("alice")), 2)
+
+    def test_revalidate_between_individual_credits(self):
+        clients, ids, code = self.setup_match([
+            "?sessionId=alice", "?sessionId=bob", "?sessionId=guest"])
+        original = self.stub.profiles["alice"]
+        self.stub.rebind_after_points = ("alice", {"userId": 99, "name": "Other", "points": 0})
+        self.play_match(clients, ids, code)
+        self.assertEqual(len(self.point_calls("alice")), 1)
+        result = self.payloads(clients[0], "portal_result")[-1]
+        self.assertEqual((result["state"], result["submitted"], result["pending"]),
+                         ("error", 1, 1))
+        self.stub.profiles["alice"] = original
+        self.assertTrue(clients[0].emit("retry_result", callback=True)["saved"])
+        self.assertEqual(len(self.point_calls("alice")), 2)
+
+    def test_profile_unavailable_keeps_results_pending_before_any_post(self):
+        clients, ids, code = self.setup_match([
+            "?sessionId=alice", "?sessionId=bob", "?sessionId=guest"])
+        self.stub.fail_get = True
+        self.play_match(clients, ids, code)
+        self.assertEqual(self.point_calls(), [])
+        result = self.payloads(clients[0], "portal_result")[-1]
+        self.assertEqual((result["state"], result["pending"], result["unconfirmed"]),
+                         ("error", 2, 0))
+        self.stub.fail_get = False
+        self.assertTrue(clients[0].emit("retry_result", callback=True)["saved"])
+        self.assertEqual(len(self.point_calls("alice")), 2)
+
+    def test_http_success_without_official_receipt_is_not_saved(self):
+        clients, ids, code = self.setup_match([
+            "?sessionId=alice", "?sessionId=bob", "?sessionId=guest"])
+        self.stub.points_receipt = {"error": "could not confirm"}
+        self.play_match(clients, ids, code)
+        self.assertEqual(len(self.point_calls("alice")), 1)
+        result = self.payloads(clients[0], "portal_result")[-1]
+        self.assertEqual((result["state"], result["submitted"], result["unconfirmed"],
+                          result["pending"]), ("unconfirmed", 0, 1, 1))
+        self.stub.points_receipt = {"result": "points saved", "Points": 8}
+        self.assertFalse(clients[0].emit("retry_result", callback=True)["saved"])
+        self.assertEqual(len(self.point_calls("alice")), 2)
+        self.assertFalse(clients[0].emit("retry_result", callback=True)["saved"])
+        self.assertEqual(len(self.point_calls("alice")), 2)
+
+    def test_missing_and_malformed_receipts_are_ambiguous(self):
+        base, key = self.app.config["PORTAL_BASE_URL"], self.app.config["PORTAL_API_KEY"]
+        for response in ({}, {"saved": True}, [], {"result": "points saved"},
+                         {"result": "points saved", "Points": True}):
+            with self.subTest(response=response):
+                self.stub.points_receipt = response
+                with self.assertRaises(portal_client.PortalError) as failure:
+                    portal_client.send_points(base, key, "alice", 1, 3, 10)
+                self.assertNotIsInstance(failure.exception, portal_client.PointsNotApplied)
+        self.stub.points_receipt = {"result": "points saved", "Points": 8}
+        portal_client.send_points(base, key, "alice", 1, 3, 10)
+        self.assertEqual(self.point_calls("alice")[-1][3],
+                         {"missionId": 1, "points": 3, "deltatime": 10})
+
+    def test_rotated_login_session_fails_closed_and_keeps_guest_ledger(self):
+        clients, ids, code = self.setup_match([
+            "?sessionId=alice", "?sessionId=bob", "?sessionId=guest"])
+        self.play_match(clients, ids, code)
+        result = self.payloads(clients[2], "portal_result")[-1]
+        self.stub.accounts[("guest", "guest_login", "good")]["sessionId"] = "guest-rotated"
+        ack = clients[2].emit("portal_login",
+            {"login": "guest_login", "password": "good"}, callback=True)
+        self.assertEqual((ack["ok"], ack["code"]), (False, "PORTAL_SESSION_CHANGED"))
+        self.assertEqual(self.point_calls("guest") + self.point_calls("guest-rotated"), [])
+        clients[2].emit("portal_pending", callback=True)
+        pending = self.payloads(clients[2], "portal_result")[-1]
+        self.assertEqual((pending["state"], pending["matchId"], pending["totalPoints"]),
+                         ("login_required", result["matchId"], 6))
+        new_grant = self.client(self.launch("?sessionId=guest-rotated"))
+        new_grant.emit("portal_pending", callback=True)
+        self.assertEqual(self.payloads(new_grant, "portal_result"), [])
+        self.assertFalse(new_grant.emit("retry_result", {"matchId": result["matchId"]},
+                                       callback=True)["saved"])
+        self.assertEqual(self.point_calls("guest") + self.point_calls("guest-rotated"), [])
 
     def test_portal_client_rejects_invalid_points_and_time(self):
         base = self.app.config["PORTAL_BASE_URL"]

@@ -5,7 +5,7 @@ from threading import RLock, Timer
 
 from flask import request, session
 
-from portal.client import PortalError, PortalLoginError
+from portal.client import PortalError, PortalLoginError, PortalSessionChanged
 from rooms import RoomError, RoomStore
 
 NAMESPACE = "/"
@@ -352,6 +352,10 @@ def register_room_events(
                     profile = portal_results.login(session_id, data.get("login"), data.get("password"))
                 except PortalLoginError:
                     return portal_fail(sid, "PORTAL_LOGIN_FAILED", "Неверный логин или пароль.")
+                except PortalSessionChanged:
+                    return portal_fail(sid, "PORTAL_SESSION_CHANGED",
+                                       "Портал изменил сессию. Результаты сохранены локально; "
+                                       "для их переноса нужна проверка порталом.")
                 except PortalError:
                     return portal_fail(sid, "PORTAL_UNAVAILABLE", "Портал недоступен. Попробуй позже.")
                 launch = launches.bind_profile(session.get("portal_ticket"), session_id, profile)
