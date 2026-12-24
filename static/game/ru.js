@@ -3,7 +3,7 @@
 window.CROC_MESSAGES = Object.freeze({
   connecting: "Подключение…",
   online: "На связи",
-  busy: {create_room:"Создаём комнату…", join_room:"Входим в комнату…", leave_room:"Выходим из комнаты…", start_game:"Запускаем матч…", rematch:"Начинаем новый матч…", choose_word:"Выбираем слово…", guess:"Проверяем ответ…", request_hint:"Открываем подсказку…"},
+  busy: {create_room:"Создаём комнату…", join_room:"Входим в комнату…", leave_room:"Выходим из комнаты…", start_game:"Запускаем матч…", rematch:"Начинаем новый матч…", choose_word:"Выбираем слово…", guess:"Проверяем ответ…"},
   offline: "Нет связи",
   connectionError: "Не удаётся подключиться к серверу. Проверяем связь…",
   disconnected: "Связь прервалась. После подключения войди в комнату снова.",
