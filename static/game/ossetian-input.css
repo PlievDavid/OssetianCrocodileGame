@@ -1,0 +1,14 @@
+.input-wrap.with-ossetian-key { gap:8px; padding-inline-end:4px; min-width:0 }
+.with-ossetian-key > input { flex:1 1 0; min-width:0 }
+.with-ossetian-key .ossetian-key {
+  box-sizing:border-box; flex:none; inline-size:44px; block-size:44px; max-inline-size:100%;
+  display:grid; place-items:center; padding:0; border:1px solid #879883; border-radius:9px;
+  background:#e9efdd; color:#204633; font:700 1.35rem/1 "Segoe UI",sans-serif;
+  cursor:pointer; touch-action:manipulation;
+}
+.with-ossetian-key .ossetian-key:disabled { opacity:.45; cursor:not-allowed }
+.with-ossetian-key .ossetian-key:focus-visible { outline:2px solid #3c734c; outline-offset:1px }
+@media (hover:hover) { .with-ossetian-key .ossetian-key:not(:disabled):hover { background:#dbe8cd } }
+@media (max-height:450px) and (hover:hover) and (pointer:fine) {
+  .with-ossetian-key .ossetian-key { inline-size:36px; block-size:34px }
+}
