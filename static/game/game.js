@@ -345,19 +345,55 @@
       row.append(mark, document.createTextNode(hint.text)); list.append(row);
     }
   }
-  function renderWordOptions() {
-    const box = byId("word-options"); box.replaceChildren();
-    if (!wordOptions) return;
-    for (const option of wordOptions.options) {
+  // Keep the focused option and its opened translation while room_state updates.
+  let renderedWordOptions = null;
+  function renderWordOptions(visible) {
+    const box = byId("word-options");
+    const source = visible && isArtist() ? wordOptions : null;
+    if (renderedWordOptions === source) return;
+    renderedWordOptions = source;
+    box.replaceChildren();
+    if (!source) return;
+
+    function reveal(details) {
+      for (const opened of box.querySelectorAll("details[open]")) {
+        if (opened !== details) opened.open = false;
+      }
+    }
+
+    for (const [index, option] of source.options.entries()) {
+      const card = document.createElement("div"); card.className = "artist-option-card";
       const button = document.createElement("button"); button.type = "button"; button.className = "word-option";
       button.textContent = option.word;
-      if (wordOptions.chosenId != null && String(wordOptions.chosenId) === String(option.id)) button.classList.add("chosen");
+      if (source.chosenId != null && String(source.chosenId) === String(option.id)) button.classList.add("chosen");
+
+      const details = document.createElement("details"); details.className = "artist-translation";
+      const summary = document.createElement("summary");
+      summary.textContent = "Перевод"; summary.setAttribute("aria-label", "Перевод: " + option.word);
+      const translation = document.createElement("p"); translation.className = "artist-translation-text";
+      translation.id = "artist-translation-" + index;
+      const translated = typeof option.translationRu === "string" ? option.translationRu.trim() : "";
+      translation.textContent = translated || "Перевод не указан";
+      button.setAttribute("aria-describedby", translation.id);
+      details.append(summary, translation);
+
+      const showTranslation = () => { reveal(details); details.open = true; };
+      // Mouse and keyboard can inspect the option without performing its action.
+      // Touch users open the independent native disclosure (summary), not the word.
+      button.addEventListener("pointerenter", (event) => {
+        if (event.pointerType === "mouse" || event.pointerType === "pen") showTranslation();
+      });
+      button.addEventListener("focus", showTranslation);
+      summary.addEventListener("click", () => { if (!details.open) reveal(details); });
       button.addEventListener("click", () => chooseWord(option.id));
-      box.append(button);
+      card.append(button, details); box.append(card);
     }
   }
   function renderGame() {
-    if (!room || !playerId || room.status !== "playing") return;
+    if (!room || !playerId || room.status !== "playing") {
+      renderWordOptions(false);
+      return;
+    }
     const rid = room.roundId || round?.roundId;
     if (!round || (rid && round.roundId !== rid)) {
       round = {round: room.round, roundId: rid, artistId: room.artistId, phase: room.phase, endsAt: room.endsAt};
@@ -380,8 +416,7 @@
 
     const choicePanel = byId("choice-panel");
     choicePanel.hidden = !(artistIsMe && choosing && hasOptions && !chosenWord);
-    if (!choicePanel.hidden) renderWordOptions();
-    else byId("word-options").replaceChildren();
+    renderWordOptions(!choicePanel.hidden);
     const current = byId("word-current");
     current.hidden = !(artistIsMe && (phase === "guessing" || activeWord));
     byId("artist-word").textContent = current.hidden ? "" : activeWord || "…";
