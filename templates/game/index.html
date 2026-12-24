@@ -14,7 +14,7 @@
   <script defer src="{{ url_for('static', filename='game/ru.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/game.js') }}"></script>
 </head>
-<body data-icons="{{ url_for('static', filename='game/icons.svg') }}">
+<body{% if portal_ticket %} data-portal-ticket="{{ portal_ticket }}" data-game-home="{{ url_for('index') }}"{% endif %} data-icons="{{ url_for('static', filename='game/icons.svg') }}">
 <div class="shell">
   <header class="topbar">
     <div class="brand"><span class="brand-tile">{{ icon('logo') }}</span><span>Рудзынг<small>ИГРОТЕКА</small></span></div>
@@ -85,8 +85,86 @@
             <div class="lobby-actions">
               <div class="waiting" role="status"><i></i><span id="lobby-wait"></span></div>
               <button id="start-game" type="button" class="btn primary" aria-describedby="lobby-wait" disabled hidden>{{ icon('play') }} Начать игру</button>
-              <button id="leave-room" type="button" class="text-btn leave">{{ icon('door') }} Выйти из комнаты</button>
+              <button id="leave-room" data-leave type="button" class="text-btn leave">{{ icon('door') }} Выйти из комнаты</button>
             </div>
+          </section>
+          <section id="screen-game" data-screen="game" aria-labelledby="game-title" hidden>
+            <div class="game-head">
+              <div>
+                <p class="eyebrow"><span></span> Раунд <span id="round-number"></span></p>
+                <h2 id="game-title" tabindex="-1">Рисует <span id="artist-name"></span></h2>
+                <p class="intro" id="role-hint"></p>
+              </div>
+              <div class="timer" id="timer" role="timer" aria-label="Осталось времени">
+                <strong id="timer-value">--</strong><small id="timer-label">секунд</small>
+              </div>
+            </div>
+            <div class="game-layout">
+              <div class="game-main" tabindex="0" role="region" aria-label="Поле и действия раунда">
+                <div id="canvas-placeholder" class="canvas-placeholder" role="img" aria-label="Поле для рисунка">
+                  <span>Поле для рисунка</span><small>Рисование пока недоступно</small>
+                </div>
+                <div id="choice-panel" class="game-panel" hidden>
+                  <h3>Выбери слово</h3>
+                  <p class="field-hint">Эти варианты видит только художник. Через 15 секунд сервер выберет первый.</p>
+                  <div id="word-options" class="word-options"></div>
+                </div>
+                <div id="word-current" class="game-panel word-current" hidden>
+                  <small>Твоё слово</small><strong id="artist-word"></strong>
+                </div>
+                <div id="choosing-wait" class="game-panel" hidden>
+                  <p>Художник выбирает слово…</p>
+                </div>
+                <div id="guess-panel" class="game-panel">
+                  <form id="guess-form" novalidate>
+                    <label for="guess-input">Твой ответ</label>
+                    <div class="guess-row">
+                      <div class="input-wrap">{{ icon('pencil') }}<input id="guess-input" name="answer" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" placeholder="Напиши слово по-осетински" aria-describedby="guess-feedback"></div>
+                      <button id="guess-submit" type="submit" class="btn primary">{{ icon('arrow') }} Ответить</button>
+                    </div>
+                  </form>
+                  <p id="guess-feedback" class="field-hint" role="status"></p>
+                  <div class="hints-row">
+                    <button id="request-hint" type="button" class="btn secondary">{{ icon('book') }} Подсказка · <span id="hints-left">3</span></button>
+                  </div>
+                  <ul id="hint-list" class="hint-list" aria-label="Мои подсказки" aria-live="polite"></ul>
+                </div>
+              </div>
+              <aside class="game-side" tabindex="0" aria-label="Очки и чат раунда">
+                <div class="player-heading"><h3>Очки</h3><span id="game-round-info"></span></div>
+                <ol id="score-list" class="score-list" aria-label="Таблица очков"></ol>
+                <div class="player-heading"><h3>Чат ответов</h3></div>
+                <ul id="chat-log" class="chat-log" aria-label="Чат ответов" aria-live="polite"></ul>
+              </aside>
+            </div>
+            <button id="leave-game" type="button" class="text-btn leave" data-leave>{{ icon('door') }} Выйти из комнаты</button>
+          </section>
+          <section id="screen-results" data-screen="results" aria-labelledby="results-title" hidden>
+            <p class="eyebrow"><span></span> Матч завершён</p>
+            <h2 id="results-title" tabindex="-1">Итоги матча</h2>
+            <p class="intro" id="results-summary"></p>
+            <ol id="results-list" class="score-list results-list" aria-label="Итоговая таблица"></ol>
+            <button id="rematch" type="button" class="btn primary" hidden>{{ icon('play') }} Сыграть ещё</button>
+            <p class="field-hint" id="rematch-hint" role="status"></p>
+            <button id="leave-results" type="button" class="text-btn leave" data-leave>{{ icon('door') }} Выйти из комнаты</button>
+          </section>
+          <section id="portal-result" class="portal-result" aria-labelledby="portal-result-title" hidden>
+            <h3 id="portal-result-title">Результат на портале</h3>
+            <label id="portal-history-label" hidden>Результаты матчей
+              <select id="portal-history" aria-label="Результаты матчей"></select>
+            </label>
+            <p id="portal-result-status" role="status"></p>
+            <form id="portal-login-form" novalidate hidden>
+              <p class="field-hint">Войди в аккаунт Рудзынга, чтобы сохранить баллы. Нет аккаунта? <a href="https://рудзынг.рф/Account/Register" target="_blank" rel="noopener noreferrer">Зарегистрироваться на портале</a>.</p>
+              <label for="portal-login">Логин</label>
+              <div class="input-wrap">{{ icon('person') }}<input id="portal-login" name="login" autocomplete="username" maxlength="256" required></div>
+              <label for="portal-password">Пароль</label>
+              <div class="input-wrap">{{ icon('key') }}<input id="portal-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
+              <p id="portal-login-error" class="notice" role="alert" hidden></p>
+              <button id="portal-login-submit" type="submit" class="btn primary">Войти и сохранить результат</button>
+            </form>
+            <button id="retry-result" type="button" class="btn secondary" hidden>Повторить отправку</button>
+            <button id="portal-dismiss" type="button" class="text-btn" hidden>Скрыть подтверждение</button>
           </section>
         </div>
       </div>
@@ -100,7 +178,7 @@
     <p class="eyebrow"><span></span> Памятка игрока</p>
     <h2 id="rules-title">Как играть</h2>
     <ol class="rules-list"><li><strong>Собери компанию</strong><p>Создай комнату или введи код, которым поделились друзья.</p></li><li><strong>Показывай рисунком</strong><p>В матче художник будет изображать слово без букв и подсказок голосом.</p></li><li><strong>Угадай слово</strong><p>Остальные постараются назвать его по-осетински.</p></li></ol>
-    <p class="rules-note">Сейчас доступны комнаты и выбор темы. Рисование и раунды появятся позже.</p>
+    <p class="rules-note">Уже доступны комнаты, выбор слова, таймер, подсказки, чат ответов и повторный матч. Поле для рисования подключится в следующей версии.</p>
   </div>
 </dialog>
 </body>

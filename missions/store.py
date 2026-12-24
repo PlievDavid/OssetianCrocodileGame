@@ -1,6 +1,7 @@
 """SQLite vocabulary and private, per-room decks."""
 
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
 from random import SystemRandom
@@ -77,6 +78,12 @@ class MissionStore:
                 ),
                 seed["missions"],
             )
+
+    @contextmanager
+    def transaction(self):
+        """Share the database connection safely, including in-memory test mode."""
+        with self._lock, self.engine.begin() as conn:
+            yield conn
 
     def list_topics(self) -> list[dict[str, str]]:
         with self._lock, Session(self.engine) as session:
