@@ -89,7 +89,7 @@ function proxyService(){
   await a.waitForFunction(()=>document.querySelectorAll("#player-list li").length===3);
   stages.push({step:"launches",distinctSessions:true,guestAnonymous:true,name:"Вася",initialPoints:6});
   await a.locator("#start-game").click();
-  const plans=[[a,[g,2],[l,0]],[g,[a,0],[l,3]],[l,[g,3],[a,1]]],words=[];
+  const plans=[[a,[g],[l]],[g,[a],[l]],[l,[g],[a]]],words=[];
   const paper=p=>p.locator("canvas[data-paper]");
   const near=(pixel,color)=>pixel.slice(0,3).every((n,i)=>Math.abs(n-color[i])<=18);
   const WHITE=[255,255,255], RED=[214,56,67];
@@ -165,13 +165,14 @@ function proxyService(){
       assert.equal((await artist.locator("#artist-word").innerText()).trim(),word);
       await eventually(async()=>await artist.locator("[data-tools]").isVisible() && near(await pixel(artist),RED));
       assert.ok(Number(await artist.locator("#timer-value").innerText())<=visibleTimer);
-      const viewer=guessers[0][0];await viewer.locator("#request-hint").click();await viewer.waitForFunction(()=>document.querySelectorAll("#hint-list li").length===1);
+      const viewer=guessers[0][0];
+      assert.equal(await viewer.locator("#request-hint,#hint-list,#hints-left,.hints-row,.hint-list").count(),0);
       await viewer.reload();await viewer.locator("#guess-input").waitFor();
-      await eventually(async()=>await viewer.locator("#hint-list li").count()===1&&near(await pixel(viewer),RED));
+      await eventually(async()=>await viewer.locator("#request-hint,#hint-list,#hints-left,.hints-row,.hint-list").count()===0&&near(await pixel(viewer),RED));
       assert.equal(await viewer.locator("#word-current").isHidden(),true);
       assert.equal(await viewer.locator("[data-tools]").isHidden(),true);
       await colorEvery(RED);
-      stages.push({step:"refresh artist and viewer",wordPreserved:true,rolePreserved:true,drawingPreserved:true,hintCount:1,timerDidNotReset:true});
+      stages.push({step:"refresh artist and viewer",wordPreserved:true,rolePreserved:true,drawingPreserved:true,noHintUi:true,timerDidNotReset:true});
       await artist.locator('[data-tool="eraser"]').click();
       await gesture(artist,{x0:.42,x1:.58});
       await colorEvery(WHITE);
@@ -187,32 +188,29 @@ function proxyService(){
     }
     if(round===2) await g.screenshot({path:path.join(dir,label+"-phone-art.png")});
     // Leave the mark present when ending other rounds; next round checked white above.
-    for(let i=0;i<guessers.length;i++){
-      const [p,h]=guessers[i];const before=round===1&&i===0?1:0;
-      assert.equal(await p.locator("#hint-list li").count(),before);
-      for(let j=before;j<h;j++){await p.locator("#request-hint").click();await p.waitForFunction(n=>document.querySelectorAll("#hint-list li").length===n,j+1);}
-      for(const [other] of guessers.slice(i+1))assert.equal(await other.locator("#hint-list li").count(),0);
+    for(const [p] of guessers){
+      assert.equal(await p.locator("#request-hint,#hint-list,#hints-left,.hints-row,.hint-list").count(),0);
     }
     await pause(1250);
     // Sequential guesses, await first confirmation before last ends the round.
-    for(const [p,h] of guessers){
+    for(const [p] of guessers){
       const input=p.locator("#guess-input");await input.fill(word);await p.locator("#guess-submit").click();
       if(p===guessers[0][0])await p.waitForFunction(()=>document.getElementById("guess-feedback").textContent.includes("Верно!"));
     }
   }
   for(const p of pages){await p.locator("#screen-results").waitFor();assert.deepEqual(await p.locator("#results-list .score-value").allTextContents(),["4","4","4"]);}
   await g.locator("#portal-login-form").waitFor();
-  await a.waitForFunction(()=>document.getElementById("portal-result-status").textContent.includes("5"));
+  await a.waitForFunction(()=>document.getElementById("portal-result-status").textContent.includes("Результат сохранён на портале: 6"));
   let rr=await records();assert.equal(rr.length,2);
-  assert.deepEqual(rr.map(x=>x.points),[3,2]);assert.ok(rr.every(x=>x.login==="chert"&&x.sessionId===aId));
+  assert.deepEqual(rr.map(x=>x.points),[3,3]);assert.ok(rr.every(x=>x.login==="chert"&&x.sessionId===aId));
   stages.push({step:"registered match auto-submit",awards:rr.map(x=>x.points),pendingGuest:true,localPlayerNoScore:true});
   await g.locator("#portal-login").fill("test");await g.locator("#portal-password").fill("wrong");await g.locator("#portal-login-submit").click();
   await g.locator("#portal-login-error").waitFor();assert.equal((await records()).length,2);
   await g.locator("#portal-password").fill("123");await g.locator("#portal-login-submit").click();
   await eventually(async()=> (await records()).length===4);
-  await g.waitForFunction(()=>document.getElementById("portal-result-status").textContent.includes("3"));
+  await g.waitForFunction(()=>document.getElementById("portal-result-status").textContent.includes("Результат сохранён на портале: 6"));
   rr=await records();const aa=rr.filter(x=>x.sessionId===aId), gg=rr.filter(x=>x.sessionId===gId);
-  assert.deepEqual(aa.map(x=>x.points),[3,2]);assert.deepEqual(gg.map(x=>x.points),[2,1]);assert.ok(gg.every(x=>x.login==="test"));
+  assert.deepEqual(aa.map(x=>x.points),[3,3]);assert.deepEqual(gg.map(x=>x.points),[3,3]);assert.ok(gg.every(x=>x.login==="test"));
   assert.ok(rr.every(x=>Number.isInteger(x.missionId)&&x.missionId>0&&Number.isInteger(x.deltatime)&&x.deltatime>=1 && x.deltatime<90));
   const posts=trace.filter(x=>x.method==="POST"&&x.url.endsWith("/points"));
   assert.equal(posts.length,4);assert.ok(posts.every(x=>x.headers.key&&Object.keys(x.body).sort().join(",")==="deltatime,missionId,points"));
@@ -220,7 +218,7 @@ function proxyService(){
   stages.push({step:"wire protocol",preflightGETSameId:4,receiptVerified:4,keys:"deltatime,missionId,points",apiSuffixNormalized:true});
   for (const [i,row] of rr.entries()) assert.deepEqual([row.missionId,row.points,row.deltatime],[posts[i].body.missionId,posts[i].body.points,posts[i].body.deltatime]);
   const profile=async sid=>(await fetch(base("portal")+"/api/sessions/"+sid)).json();
-  assert.equal((await profile(aId)).points,11);assert.equal((await profile(gId)).points,3);
+  assert.equal((await profile(aId)).points,12);assert.equal((await profile(gId)).points,6);
   await g.screenshot({path:path.join(dir,label+"-guest-credited.png")});
   await a.locator("#rematch").waitFor();
   assert.ok(await a.locator("#rematch").isEnabled());
@@ -233,7 +231,7 @@ function proxyService(){
   await g.reload();await g.waitForFunction(()=>document.querySelector("#player-name")?.value==="Ломатель");
   await g.locator("#guess-input").waitFor();await colorEvery(WHITE);
   await pause(300);assert.equal((await records()).length,4);
-  stages.push({step:"guest wrong login then valid and reload",guestAwards:[2,1],registeredAwards:[3,2],portalFinalPoints:[11,3],timeRecorded:rr.map(x=>x.deltatime),missionIds:rr.map(x=>x.missionId),words,rows:4});
+  stages.push({step:"guest wrong login then valid and reload",guestAwards:[3,3],registeredAwards:[3,3],portalFinalPoints:[12,6],timeRecorded:rr.map(x=>x.deltatime),missionIds:rr.map(x=>x.missionId),words,rows:4});
   {
     const edit=server("edit",gamePath,["edit.py","--port",String(ports.edit)],{...gameEnv,RUDZYNG_TEACHER_AUTH:"session-claim-v1"});
     // Official fake has no teacher permission; even its test account cannot edit.
