@@ -29,7 +29,8 @@ async function snapshot(page,label,initial,reachable=initial) {
         const el=document.querySelector(s);
         if(!el || el.hidden || getComputedStyle(el).display==='none' || !el.getClientRects().length) return {hidden:true};
         const r=el.getBoundingClientRect();const hit=el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-        return {ok:r.width>0&&r.height>0&&r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&hit,x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height),hit,sw:el.scrollWidth,cw:el.clientWidth,sh:el.scrollHeight,ch:el.clientHeight};
+        const boardEdges = s!=='[data-paper]' || [[r.x+r.width/2,r.top+3],[r.x+r.width/2,r.bottom-3],[r.left+3,r.y+r.height/2],[r.right-3,r.y+r.height/2]].every(([x,y])=>el.contains(document.elementFromPoint(x,y)));
+        return {ok:r.width>0&&r.height>0&&r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&hit&&boardEdges,x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height),hit,sw:el.scrollWidth,cw:el.clientWidth,sh:el.scrollHeight,ch:el.clientHeight};
       }
       return {viewport:[innerWidth,innerHeight],doc:[d.scrollWidth,d.scrollHeight],scroll:[scrollX,scrollY],targets:Object.fromEntries(keys.map(key=>[key,measure(key)]))};
     },sels);
@@ -68,7 +69,24 @@ async function snapshot(page,label,initial,reachable=initial) {
         if(!point.hit || (point.scrollable&&end.offset<=0) || end.page.some(n=>Math.abs(n)>1)) mustFit.push(`${label} ${w}x${h}: wheel ${s} ${JSON.stringify(wheels[s])}`);
       }
     }
-    const item={label,w,h,immediate,after,wheels}; findings.push(item);
+    const visual=await page.evaluate(()=>{
+      const poster=document.querySelector('.poster');const title=document.querySelector('#poster-title');
+      let titleFits=true;
+      if(poster.getClientRects().length&&getComputedStyle(poster).display!=='none'){
+        const p=poster.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(title);
+        titleFits=[...range.getClientRects()].filter(r=>r.width>0).every(r=>r.left>=p.left-1&&r.right<=p.right+1);
+      }
+      const name=[...document.querySelectorAll('#score-list .player-name')].find(el=>el.textContent.startsWith('Гость '));
+      let nameFits=true;
+      if(name&&name.getClientRects().length){
+        const first=name.firstChild;const range=document.createRange();range.setStart(first,0);range.setEnd(first,5);
+        nameFits=range.getClientRects().length===1;
+      }
+      return {titleFits,nameFits};
+    });
+    if(!visual.titleFits) mustFit.push(`${label} ${w}x${h}: clipped title`);
+    if(!visual.nameFits) mustFit.push(`${label} ${w}x${h}: guest name broken within first word`);
+    const item={label,w,h,immediate,after,wheels,visual}; findings.push(item);
     const docOK=immediate.doc[0]<=w+1&&immediate.doc[1]<=h+1;
     const hidden=Object.entries(immediate.targets).filter(([k,v])=>v.hidden||!v.ok).map(([k])=>k);
     const bad=Object.entries(after).filter(([k,v])=>v.hidden||!v.ok||!v.pageScroll||v.pageScroll.some(x=>Math.abs(x)>1)).map(([k])=>k);
@@ -129,6 +147,8 @@ async function main(){
         for(const sel of ['[data-tool="eraser"]','[data-tool="brush"]','[data-color]:last-child','[data-width]:last-child','[data-clear]','[data-cancel]']){
           await a.locator(sel).click();
           assert.deepEqual(await a.evaluate(()=>[scrollX,scrollY]),[0,0],`drawing control ${sel} ${w}x${h}: page moved`);
+          const wordVisible=await a.locator('#word-current').evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
+          assert.ok(wordVisible,`current artist word hidden after ${sel} ${w}x${h}`);
         }
         const board=a.locator('[data-paper]');await board.scrollIntoViewIfNeeded();
         const rect=await board.boundingBox();

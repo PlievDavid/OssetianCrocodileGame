@@ -551,3 +551,48 @@ dialog::backdrop { background:#142f26a6 }
   .table[data-view=home]:has(#portal-result:not([hidden])) #home-form input { height:38px }
   .table:has(#portal-result:not([hidden])) #screen-results .field-hint { font-size:.73rem }
 }
+
+/* The wide match sidebar is much narrower than the home poster. Size the
+   existing title for its actual available width rather than cropping letters. */
+@media (min-width:961px) and (height > 36rem) {
+  .table:is([data-view=game],[data-view=results]) .poster { container-type:inline-size }
+  .table:is([data-view=game],[data-view=results]) .poster h1 { font-size:clamp(1.35rem,12cqi,3rem); overflow-wrap:anywhere; letter-spacing:-.045em }
+  .table:is([data-view=game],[data-view=results]) .poster-head p { font-size:.9rem; overflow-wrap:anywhere }
+}
+@media (max-width:960px) {
+  /* Badges get their own line instead of squeezing the name to one character. */
+  .game-side .score-row { display:grid; grid-template-columns:24px minmax(0,1fr) minmax(16px,auto); column-gap:4px; row-gap:2px; align-items:center }
+  .game-side .score-row .avatar { grid-area:1/1; width:24px; height:24px }
+  .game-side .score-row .player-name { grid-area:1/2; min-width:0; overflow-wrap:anywhere }
+  .game-side .score-row .score-value { grid-area:1/3; min-width:16px }
+  .game-side .score-row :is(.self-mark,.artist-mark) { grid-column:2/-1; justify-self:start; max-width:100%; overflow-wrap:anywhere; white-space:normal }
+}
+/* Keep the current word above the board and visible while scrolling tools. */
+@media (min-height:31rem), (min-width:34rem) and (min-height:19rem) {
+  .game-main:has(.croc-canvas):has(#word-current:not([hidden])) { scroll-padding-top:2.75rem }
+  .game-main:has(.croc-canvas) #word-current { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:5px 8px; position:sticky; top:0; z-index:2 }
+  .game-main:has(.croc-canvas) #word-current strong { margin:0; font-size:clamp(1.2rem,2.1vw,1.55rem); line-height:1.15 }
+}
+@media (min-width:34rem) and (19rem <= height <= 31rem) {
+  .game-main .croc-canvas:has(.croc-canvas__tools:not([hidden])) .croc-canvas__frame { top:2.65rem }
+  /* Show the spectator's board beside, not underneath, the answering form. */
+  .game-main:has(.croc-canvas):has(#guess-panel:not([hidden])) { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); align-content:start; align-items:start; gap:4px }
+  .game-main:has(.croc-canvas):has(#guess-panel:not([hidden])) .croc-canvas { grid-area:1/1 }
+  .game-main:has(.croc-canvas):has(#guess-panel:not([hidden])) #guess-panel { grid-area:1/2; padding:3px 5px }
+  .game-main:has(.croc-canvas):has(#choosing-wait:not([hidden])) #choosing-wait { grid-area:1/1/2/-1; padding:3px 5px }
+  .game-main:has(.croc-canvas):has(#choosing-wait:not([hidden])) .croc-canvas { grid-area:2/1 }
+  .game-main:has(.croc-canvas):has(#choosing-wait:not([hidden])) #guess-panel { grid-area:2/2 }
+  .game-main:has(.croc-canvas) .guess-row { grid-template-columns:minmax(0,1fr); gap:3px }
+  .game-main:has(.croc-canvas) .guess-row .input-wrap { min-height:34px }
+  .game-main:has(.croc-canvas) .guess-row input:not([type=radio]) { height:32px }
+  .game-main:has(.croc-canvas) .guess-row .btn { min-height:33px; width:100% }
+  .game-main:has(.croc-canvas) .hints-row .btn { min-height:34px; max-width:100%; padding:4px 5px; font-size:.79rem }
+}
+@media (max-width:33.99rem) and (min-height:31rem) {
+  .game-layout:has(.croc-canvas) { grid-template-rows:minmax(0,2.6fr) minmax(6rem,1fr) }
+}
+@media (min-width:961px) and (height > 36rem) {
+  .game-main:has(.croc-canvas) { gap:8px }
+  .game-main:has(.croc-canvas) #guess-panel { padding:7px 12px }
+  .game-main:has(.croc-canvas) :is(#guess-feedback,.hint-list):empty { display:none }
+}
