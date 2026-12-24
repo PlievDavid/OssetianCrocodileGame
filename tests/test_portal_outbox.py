@@ -24,6 +24,11 @@ class PortalOutboxTests(unittest.TestCase):
         self.ref = ("test-match", "test-player")
         self.now = [1000]
         self.open_db()
+        # This suite isolates the persistent outbox; contract tests exercise
+        # actual profile and credit HTTP requests in test_portal_results.
+        verification = patch("portal.client.read_profile", return_value=self.launch.profile)
+        verification.start()
+        self.addCleanup(verification.stop)
 
     def open_db(self):
         app = create_app("sqlite+pysqlite:///" + self.db.as_posix())

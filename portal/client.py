@@ -26,6 +26,10 @@ class PortalLoginError(PortalError):
     """The portal rejected the login or password, not the transport."""
 
 
+class PortalSessionChanged(PortalError):
+    """The portal returned a different session grant; do not move the ledger."""
+
+
 @dataclass(frozen=True)
 class Profile:
     user_id: int | str
@@ -57,7 +61,12 @@ def _portal_base(base_url, key):
         or parts.fragment
     ):
         raise PortalError("portal not configured")
-    return base_url.rstrip("/")
+    base = base_url.rstrip("/")
+    # The official template exposes SERVER_URI ending in /api, while this
+    # client owns the /api/... route prefix. Accept either form.
+    if parts.path.rstrip("/").endswith("/api"):
+        base = base[:-len("/api")]
+    return base
 
 
 def _valid_session(session_id):
@@ -146,7 +155,10 @@ def read_profile(base_url, key, session_id):
     data = _json(raw)
     if data == {}:
         return None
-    return _profile(data)
+    profile = _profile(data)
+    if "sessionId" in data and data["sessionId"] != session_id:
+        raise PortalSessionChanged("portal returned a different session")
+    return profile
 
 
 def login(base_url, key, session_id, login_name, password):
@@ -168,7 +180,12 @@ def login(base_url, key, session_id, login_name, password):
     # The portal contract uses an empty JSON object for wrong credentials.
     if data == {}:
         raise PortalLoginError("login rejected")
-    return _profile(data)
+    profile = _profile(data)
+    # The sample portal returns the input ID. Replacement grants can only
+    # be supported once the portal specifies safe ownership/rotation rules.
+    if "sessionId" in data and data["sessionId"] != session_id:
+        raise PortalSessionChanged("portal returned a different session")
+    return profile
 
 
 def send_points(base_url, key, session_id, mission_id, points, delta_time):
@@ -185,14 +202,20 @@ def send_points(base_url, key, session_id, mission_id, points, delta_time):
         base = _portal_base(base_url, key)
     except PortalError as exc:
         raise PointsNotApplied(str(exc)) from None
-    _request(
+    raw = _request(
         base,
         key,
         f"/api/sessions/{session_id}/points",
         {
             "missionId": mission_id,
             "points": points,
-            "deltaTime": delta_time,
+            "deltatime": delta_time,
         },
         writing_points=True,
     )
+    # A transport-level success does not prove a credit. The executable
+    # official API fixture produces this receipt; anything else is ambiguous.
+    receipt = _json(raw)
+    if (not isinstance(receipt, dict) or receipt.get("result") != "points saved"
+            or type(receipt.get("Points", receipt.get("points"))) is not int):
+        raise PortalError("points outcome unconfirmed")

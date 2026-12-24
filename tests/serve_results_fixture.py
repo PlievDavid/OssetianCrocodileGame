@@ -20,6 +20,8 @@ if __name__ == "__main__":
         stub.fail_login = stub.fail_get = False
         stub.fail_points = stub.applied_before_disconnect = 0
         stub.lose_next_ack = True
+        stub.points_receipt = {"result": "points saved", "Points": 10}
+        stub.rebind_after_points = None
         stub.profiles = {"alice": {"userId": 10, "name": "Алиса", "points": 5},
                          "bob": {"userId": 11, "name": "Боб", "points": 0}}
         stub.accounts = {("guest", "guest_login", "good"): {"userId": 20, "name": "Алан", "points": 0}}
