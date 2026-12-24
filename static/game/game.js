@@ -477,7 +477,7 @@
   }
   function resetGameState() {
     phaseClock = null; round = null; wordOptions = null; chosenWord = null; selfGuessedRound = null;
-    canvasNet.reset(); byId("artist-word").textContent = ""; byId("word-options").replaceChildren();
+    canvasNet.reset(); byId("artist-word").textContent = ""; renderWordOptions(false);
     hintsLeft = 3; hints = []; guessFeedback = ""; chatMessages = []; gameOver = null;
     portalResultState = null; setPortalLoginError("");
     const input = byId("guess-input"); if (input) input.value = "";
@@ -660,6 +660,11 @@
       if (pending?.event === "leave_room") return;
       const previousRound = currentRoundId();
       room = s; observePhaseClock(s);
+      if (s.status !== "playing") {
+        wordOptions = chosenWord = null;
+        byId("artist-word").textContent = "";
+        renderWordOptions(false);
+      }
       if (s.status === "playing" && previousRound && previousRound !== s.roundId) {
         wordOptions = chosenWord = selfGuessedRound = null;
         hints = []; hintsLeft = 3; guessFeedback = "";
@@ -758,7 +763,8 @@
     });
     gameEvent("game_over", (payload) => {
       if (!payload || !Array.isArray(payload.players)) return;
-      gameOver = payload; round = null;
+      gameOver = payload; round = null; wordOptions = chosenWord = null;
+      byId("artist-word").textContent = ""; renderWordOptions(false);
       portalResultState = null; setPortalLoginError("");
       if (room) room = {...room, status: "lobby"};
       show("results"); renderResults();

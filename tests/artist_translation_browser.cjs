@@ -115,11 +115,17 @@ if(out)fs.mkdirSync(out,{recursive:true});
     assert(traces[1].some(t=>t.includes('"translationRu"')),"second artist wire trace");
     assert(traces[2].length>0,"observer received actual transport traffic");
     assert(!traces[2].some(t=>t.includes('"translationRu"') || t.includes('"word_options"')),"observer privacy");
+    // Losing the third member while choosing aborts the round to the lobby.
+    // The former artist must not retain even hidden translation DOM.
+    await viewer.locator("#leave-game").click();
+    await mobile.locator("#screen-lobby").waitFor();
+    assert.equal(await translation(mobile).count(),0);
+    assert.equal(await mobile.locator("#artist-word").textContent(),"");
     assert.deepEqual(errors,[]);
     const stats={browser:browser.version(),desktopOptions:offered.length,actualTranslations:offered.map(w=>translations.get(w)),
       secondTranslation:translations.get(second),viewerPackets:traces[2].length,
       visitorReceivedTranslations:false,realHover:true,realKeyboardFocus:true,
-      realTouch:true,artistReload:true,selectionOnTranslation:false,pageErrors:errors};
+      realTouch:true,artistReload:true,selectionOnTranslation:false,abortClearedPrivateDom:true,pageErrors:errors};
     if(out)fs.writeFileSync(path.join(out,"browser.json"),JSON.stringify(stats,null,2));
     console.log("PASS artist translations:",JSON.stringify(stats));
   } finally {await browser.close();}

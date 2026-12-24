@@ -35,5 +35,5 @@
   overflow-wrap:anywhere;
 }
 @media (pointer:coarse) {
-  .artist-translation > summary { min-height:32px; padding:6px 4px }
+  .artist-translation > summary { min-height:44px; padding:6px 4px; -webkit-tap-highlight-color:transparent }
 }
