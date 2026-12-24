@@ -29,6 +29,12 @@ MESSAGES = {
     "NOT_HOST": "Начать матч может только хост комнаты.",
     "TOO_FEW_PLAYERS": f"Для матча нужно не менее {MIN_PLAYERS} игроков.",
     "GAME_ALREADY_STARTED": "Игра в этой комнате уже началась.",
+    "INVALID_RESUME": "Не удалось восстановить участие в комнате.",
+    "INVALID_STROKE": "Некорректные данные рисунка.",
+    "STROKE_ORDER": "Нарушена последовательность штриха.",
+    "CANVAS_FULL": "Холст заполнен. Очистите его перед новым рисунком.",
+    "DRAWING_RATE": "Слишком много запросов к холсту.",
+    "INVALID_GAME_STATE": "Сейчас нельзя рисовать.",
     "NO_ACTIVE_ROUND": "Сейчас нет активного раунда.",
     "NO_WORD": "Для раунда ещё не выбрано слово.",
     "PHASE_EXPIRED": "Время этой фазы раунда истекло.",
@@ -112,6 +118,7 @@ class Player:
     is_host: bool = False
     id: str = field(default_factory=lambda: uuid4().hex)
     score: int = 0
+    resume_token: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
 
     def public(self):
         return {"id": self.id, "name": self.name, "score": self.score}
@@ -138,6 +145,7 @@ class Room:
     match_results: dict[str, list[dict]] = field(default_factory=dict)
     match_id: str = field(default_factory=lambda: uuid4().hex)
     finished: bool = False
+    canvas: object | None = field(default=None, repr=False)
 
     @property
     def host_id(self):
@@ -302,6 +310,61 @@ class RoomStore:
                 raise RoomError("ROOM_FULL")
             return self._add(room, sid, name)
 
+    def membership(self, sid):
+        with self._lock:
+            room = self._rooms.get(self._by_sid.get(sid))
+            return (room, room.players[sid]) if room and sid in room.players else (None, None)
+
+    def resume_candidate(self, sid, code, token):
+        """Locate the private capability, never accept public player IDs for resume."""
+        with self._lock:
+            try:
+                code = clean_code(code)
+            except RoomError:
+                raise RoomError("INVALID_RESUME") from None
+            if (not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)):
+                raise RoomError("INVALID_RESUME")
+            room = self._rooms.get(code)
+            if room is None:
+                raise RoomError("INVALID_RESUME")
+            player = next((p for p in room.players.values()
+                           if secrets.compare_digest(p.resume_token, token)), None)
+            if player is None or (sid in self._by_sid and sid != player.sid):
+                raise RoomError("INVALID_RESUME")
+            return room, player
+
+    def rebind(self, sid, room, player):
+        """Called inside dispatch lock after deadline/portal and transport checks."""
+        with self._lock:
+            old_sid = player.sid
+            if old_sid != sid:
+                # Preserve insertion order: host succession and round artist order.
+                room.players = {sid if key == old_sid else key: p
+                                for key, p in room.players.items()}
+                self._by_sid.pop(old_sid)
+                self._by_sid[sid] = room.code
+                player.sid = sid
+
+    def resume_snapshot(self, room, player):
+        """Private ACK only; public room_state never reveals these details."""
+        with self._lock:
+            state = room.public()
+            if state.get("endsAt") is not None:
+                state["serverNow"] = self.server_now_ms()
+            is_artist = room.artist_id == player.id
+            options = self._options(room)[0] if is_artist else None
+            chosen = self._chosen_payload(room) if is_artist and room.chosen else None
+            hints = []
+            if room.chosen:
+                for index in range(room.hints.get(player.id, 0)):
+                    hints.append({"code": room.code, "round": room.round,
+                                  "roundId": room.round_id, "index": index + 1,
+                                  "text": hint_text(room.chosen, index),
+                                  "remaining": HINT_LIMIT - index - 1})
+            return {"ok": True, "playerId": player.id, "resumeToken": player.resume_token,
+                    "room": state, "wordOptions": options, "chosenWord": chosen,
+                    "hints": hints, "guessed": player.id in room.guessed}
+
     def start(self, sid):
         """Start a match from the lobby; only the room host is allowed to."""
         with self._lock:
@@ -399,6 +462,7 @@ class RoomStore:
     def _begin_round(self, room):
         room.round += 1
         room.round_id = uuid4().hex
+        room.canvas = None
         room.artist_id = room.artist_queue.pop(0)
         room.guessed.clear()
         room.hints.clear()
@@ -558,6 +622,7 @@ class RoomStore:
     def _clear_round(self, room):
         room.artist_id = None
         room.round_id = None
+        room.canvas = None
         room.phase = None
         room.phase_deadline = None
         room.guess_started_at = None

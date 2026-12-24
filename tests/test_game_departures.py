@@ -262,7 +262,9 @@ class MatchEventsTests(unittest.TestCase):
         for client in (host, *guests):
             client.get_received()
 
+        # Explicit leave is final even during the active reconnect grace.
         for client in (host, *guests):
+            client.emit("leave_room", callback=True)
             client.disconnect()
         self.assertEqual(self.empty, [code])
         self.assertFalse(self.store._rooms)

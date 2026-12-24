@@ -2,11 +2,13 @@
 
 from itertools import count
 from threading import RLock, Timer
+from time import monotonic
 
 from flask import request, session
 
 from portal.client import PortalError, PortalLoginError, PortalSessionChanged
 from rooms import RoomError, RoomStore
+from .drawing import DrawingService
 
 NAMESPACE = "/"
 
@@ -33,12 +35,19 @@ def register_room_events(
     resolve_launch=None,
     portal_results=None,
     launches=None,
+    resume_grace=120,
+    resume_clock=monotonic,
+    resume_timer_factory=None,
 ):
     """Install room handlers linked to the server-side topic catalog."""
     store = (
         RoomStore(draw_options=draw_options) if store is None else store
     )
     timer_factory = timer_factory or _default_timer
+    resume_timer_factory = resume_timer_factory or _default_timer
+    resume_grace = float(resume_grace)
+    if not 0 <= resume_grace <= 600:
+        raise ValueError("resume grace must be in [0, 600] seconds")
     # Keep enter/leave and the associated broadcast in snapshot order even
     # when requests from two players are handled on different threads.
     dispatch_lock = RLock()
@@ -46,6 +55,9 @@ def register_room_events(
     timer_versions = {}
     versions = count(1)
     identities = {}
+    pending = {}  # old connection SID -> (expiry, nonce, cancel handle)
+    superseded = set()  # connected old SIDs may not steal the role back
+    drawing = DrawingService(socketio, store)
     login_locks = tuple(RLock() for _ in range(32))
 
     def emit(event, payload, target):
@@ -149,6 +161,8 @@ def register_room_events(
                     arm_timer(code, result.timer)
                     if result.game_over is not None:
                         frozen = capture_finished(code)
+                    if result.state["status"] == "lobby":
+                        prune_offline_lobby(code)
             deliver_finished(frozen)
 
         handle = timer_factory(timer["delay"], fire)
@@ -172,7 +186,7 @@ def register_room_events(
     def start_handler(event):
         sid = request.sid
         with dispatch_lock:
-            if not socketio.server.manager.is_connected(sid, NAMESPACE):
+            if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
                 return {"ok": False}
             try:
                 if event == "rematch":
@@ -192,9 +206,11 @@ def register_room_events(
         sid = request.sid
         data = data if isinstance(data, dict) else {}
         with dispatch_lock:
-            if not socketio.server.manager.is_connected(sid, NAMESPACE):
+            if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
                 # A queued event can run after its disconnect handler.
                 return {"ok": False}
+            if sid in superseded:
+                return reject(sid, RoomError("INVALID_RESUME"))
             try:
                 if event == "create_room":
                     topic = data.get("topic")
@@ -222,9 +238,12 @@ def register_room_events(
                         on_empty(removed.code)
                     return {"ok": False}
             launch = resolve_launch() if resolve_launch is not None else None
-            identities[sid] = (session.get("portal_ticket"), launch)
+            if result.added:
+                identities[sid] = (session.get("portal_ticket"), launch)
             emit("room_state", result.state, channel if result.added else sid)
-            return {"ok": True, "playerId": result.player_id}
+            _, player = store.membership(sid)
+            return {"ok": True, "playerId": result.player_id,
+                    "code": result.state["code"], "resumeToken": player.resume_token}
 
     @socketio.on("create_room", namespace=NAMESPACE)
     def create_room(data=None, *extra):
@@ -246,7 +265,7 @@ def register_room_events(
     def choose_word(data=None, *extra):
         sid = request.sid
         with dispatch_lock:
-            if not socketio.server.manager.is_connected(sid, NAMESPACE):
+            if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
                 return {"ok": False}
             try:
                 result = store.choose_word(sid, None if extra else data)
@@ -262,7 +281,7 @@ def register_room_events(
     def request_hint(data=None, *extra):
         sid = request.sid
         with dispatch_lock:
-            if not socketio.server.manager.is_connected(sid, NAMESPACE):
+            if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
                 return {"ok": False}
             try:
                 result = store.request_hint(sid, None if extra else data)
@@ -276,7 +295,7 @@ def register_room_events(
         sid = request.sid
         frozen = None
         with dispatch_lock:
-            if not socketio.server.manager.is_connected(sid, NAMESPACE):
+            if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
                 return {"ok": False}
             try:
                 result = store.guess(sid, None if extra else data)
@@ -292,34 +311,159 @@ def register_room_events(
                 arm_timer(result.code, result.timer)
                 if result.game_over is not None:
                     frozen = capture_finished(result.code)
+                if result.state["status"] == "lobby":
+                    prune_offline_lobby(result.code)
         deliver_finished(frozen)
         return {"ok": True}
 
-    def depart():
+    def cancel_resume(sid):
+        entry = pending.pop(sid, None)
+        if entry is not None:
+            entry[2].cancel()
+
+    def same_portal_grant(old_sid, current):
+        # The resume token grants the local room role, not a different portal
+        # user's points. The active server-resolved ticket must corroborate it.
+        ticket, initial = identities.get(old_sid, (None, None))
+        former = (launches.get(ticket) if launches is not None else None) or initial
+        former_id = former.session_id if former else None
+        current_id = current.session_id if current else None
+        if former_id != current_id:
+            return False
+        if former and former.profile:
+            return bool(current and current.profile and
+                        str(current.profile.user_id) == str(former.profile.user_id))
+        return True
+
+    @socketio.on("resume_room", namespace=NAMESPACE)
+    def resume_room(data=None, *extra):
         sid = request.sid
-        frozen = None
+        if not isinstance(data, dict) or extra or set(data) != {"code", "resumeToken"}:
+            return reject(sid, RoomError("INVALID_RESUME"))
         with dispatch_lock:
-            identities.pop(sid, None)
-            result = store.leave(sid)
-            if result is not None:
-                channel = _channel(result.code)
-                socketio.server.leave_room(sid, channel, namespace=NAMESPACE)
-                if result.state is not None:
-                    # One departure produces at most one round transition.
-                    if result.round_ended is not None:
-                        emit("round_ended", result.round_ended, channel)
-                    if result.round_started is not None:
-                        emit("round_started", result.round_started, channel)
-                    send_options(result.word_options, result.artist_sid)
-                    if result.game_over is not None:
-                        emit("game_over", result.game_over, channel)
-                        frozen = capture_finished(result.code)
-                    emit("room_state", result.state, channel)
-                    arm_timer(result.code, result.timer)
-                else:
-                    cancel_timer(result.code)
-                    if on_empty:
-                        on_empty(result.code)
+            if sid in superseded or not socketio.server.manager.is_connected(sid, NAMESPACE):
+                return reject(sid, RoomError("INVALID_RESUME"))
+            try:
+                room, player = store.resume_candidate(sid, data["code"], data["resumeToken"])
+                old_sid = player.sid
+                former = pending.get(old_sid)
+                old_online = socketio.server.manager.is_connected(old_sid, NAMESPACE)
+                if former is not None and (room.status != "playing" or resume_clock() >= former[0]):
+                    raise RoomError("INVALID_RESUME")
+                if not former and not old_online and room.status != "playing":
+                    raise RoomError("INVALID_RESUME")
+                # The transport may mark the old SID disconnected before its
+                # disconnect callback acquires dispatch_lock. Active membership
+                # still exists here: bind it now, then the delayed old callback
+                # will find no membership. A completed explicit leave cannot
+                # reach this branch because resume_candidate found no token.
+                launch = resolve_launch() if resolve_launch is not None else None
+                if not same_portal_grant(old_sid, launch):
+                    raise RoomError("INVALID_RESUME")
+                if sid != old_sid:
+                    # Enter first: should the new connection vanish, leave the old
+                    # capability/expiry intact. No other game event can interleave.
+                    socketio.server.enter_room(sid, _channel(room.code), namespace=NAMESPACE)
+                    try:
+                        socketio.server.leave_room(old_sid, _channel(room.code), namespace=NAMESPACE)
+                    except (ValueError, KeyError):
+                        socketio.server.leave_room(sid, _channel(room.code), namespace=NAMESPACE)
+                        raise
+                    cancel_resume(old_sid)
+                    store.rebind(sid, room, player)
+                    identities.pop(old_sid, None)
+                    identities[sid] = (session.get("portal_ticket"), launch)
+                    if old_online or former is None:
+                        # If a disconnect callback is queued it will remove this
+                        # marker. A fully suspended SID is already disconnected.
+                        superseded.add(old_sid)
+                    if old_online:
+                        emit("room_replaced", {}, old_sid)
+                ack = store.resume_snapshot(room, player)
+                ack["canvas"] = drawing.snapshot(room)
+                return ack
+            except (ValueError, KeyError) as exc:
+                return reject(sid, exc if isinstance(exc, RoomError) else RoomError("INVALID_RESUME"))
+
+    def drawing_handler(event):
+        def run(data=None, *extra):
+            sid = request.sid
+            with dispatch_lock:
+                if sid in pending or not socketio.server.manager.is_connected(sid, NAMESPACE):
+                    return {"ok": False}
+                return drawing.dispatch(event, sid, None if extra else data)
+        return run
+
+    for event in ("stroke", "clear_canvas", "request_canvas_state"):
+        socketio.on_event(event, drawing_handler(event), namespace=NAMESPACE)
+
+    def prune_offline_lobby(code):
+        # Match completion (or an aborted match) has already captured scores.
+        # Remove disconnected members before a rematch can count them as players.
+        for sid in list(pending):
+            room, _ = store.membership(sid)
+            if room and room.code == code and room.status == "lobby":
+                final_depart(sid, prune=False)
+
+    def final_depart(sid, *, prune=True):
+        """Normal A5 departure, including expiration of a reconnect grant.
+        Called under dispatch lock; return frozen portal writes for delivery outside.
+        """
+        cancel_resume(sid)
+        identities.pop(sid, None)
+        result = store.leave(sid)
+        if result is None:
+            return None
+        channel = _channel(result.code)
+        if socketio.server.manager.is_connected(sid, NAMESPACE):
+            socketio.server.leave_room(sid, channel, namespace=NAMESPACE)
+        frozen = None
+        if result.state is not None:
+            if result.round_ended is not None:
+                emit("round_ended", result.round_ended, channel)
+            if result.round_started is not None:
+                emit("round_started", result.round_started, channel)
+            send_options(result.word_options, result.artist_sid)
+            if result.game_over is not None:
+                emit("game_over", result.game_over, channel)
+                frozen = capture_finished(result.code)
+            emit("room_state", result.state, channel)
+            arm_timer(result.code, result.timer)
+            if prune and result.state["status"] == "lobby":
+                prune_offline_lobby(result.code)
+        else:
+            cancel_timer(result.code)
+            if on_empty:
+                on_empty(result.code)
+        return frozen
+
+    def depart(disconnected=False):
+        sid = request.sid
+        with dispatch_lock:
+            if disconnected:
+                superseded.discard(sid)
+            room, _ = store.membership(sid)
+            if disconnected and room and room.status == "playing" and resume_grace:
+                # The transport may still appear connected inside its disconnect
+                # callback, but no drawing/match action can use the offline SID.
+                socketio.server.leave_room(sid, _channel(room.code), namespace=NAMESPACE)
+                if sid in pending:
+                    return {"ok": True}
+                deadline, nonce = resume_clock() + resume_grace, object()
+
+                def expire():
+                    with dispatch_lock:
+                        entry = pending.get(sid)
+                        if entry is None or entry[1] is not nonce:
+                            return
+                        frozen = final_depart(sid)
+                    deliver_finished(frozen)
+
+                handle = resume_timer_factory(resume_grace, expire)
+                pending[sid] = (deadline, nonce, handle)
+                emit("room_state", room.public(), _channel(room.code))
+                return {"ok": True}
+            frozen = final_depart(sid)
         deliver_finished(frozen)
         return {"ok": True}
 
@@ -384,6 +528,6 @@ def register_room_events(
 
     @socketio.on("disconnect", namespace=NAMESPACE)
     def disconnect(_reason=None):
-        depart()
+        depart(disconnected=True)
 
     return store

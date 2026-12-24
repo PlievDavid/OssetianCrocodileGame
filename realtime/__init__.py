@@ -14,6 +14,7 @@ def register_events(
     resolve_launch=None,
     portal_results=None,
     launches=None,
+    resume_grace=120,
 ):
     @socketio.on("probe", namespace="/diagnostics")
     def handle_probe():
@@ -29,4 +30,5 @@ def register_events(
         resolve_launch=resolve_launch,
         portal_results=portal_results,
         launches=launches,
+        resume_grace=resume_grace,
     )
