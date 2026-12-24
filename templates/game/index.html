@@ -11,11 +11,14 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='game/badge.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='game/canvas/canvas.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='game/game.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='game/artist-translation.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='game/ossetian-input.css') }}">
   <script defer src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/ru.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/canvas/canvas.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/canvas/network.js') }}"></script>
   <script defer src="{{ url_for('static', filename='game/game.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='game/ossetian-input.js') }}"></script>
 </head>
 <body{% if portal_ticket %} data-portal-ticket="{{ portal_ticket }}" data-game-home="{{ url_for('index') }}"{% endif %} data-icons="{{ url_for('static', filename='game/icons.svg') }}">
 <div class="shell">
@@ -43,7 +46,7 @@
             <p class="intro">Назовись, чтобы друзья узнали тебя в комнате.</p>
             <form id="home-form" novalidate>
               <label for="player-name">Имя игрока</label>
-              <div class="input-wrap">{{ icon('person') }}<input id="player-name" name="name" autocomplete="nickname" placeholder="Как тебя зовут?" required aria-describedby="name-hint"></div>
+              <div class="input-wrap with-ossetian-key">{{ icon('person') }}<input id="player-name" name="name" autocomplete="nickname" placeholder="Как тебя зовут?" required aria-describedby="name-hint" data-max-codepoints="32"><button type="button" class="ossetian-key" data-ossetian-target="player-name" aria-label="Вставить букву ӕ в имя" title="Вставить букву ӕ в имя">ӕ</button></div>
               <small id="name-hint" class="field-hint">До 32 символов</small>
               <button id="open-create" type="submit" class="btn primary">{{ icon('plus') }} Создать комнату {{ icon('arrow') }}</button>
               <button id="open-join" type="button" class="btn secondary">{{ icon('door') }} Войти в комнату</button>
@@ -120,15 +123,11 @@
                   <form id="guess-form" novalidate>
                     <label for="guess-input">Твой ответ</label>
                     <div class="guess-row">
-                      <div class="input-wrap">{{ icon('pencil') }}<input id="guess-input" name="answer" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" placeholder="Напиши слово по-осетински" aria-describedby="guess-feedback"></div>
+                      <div class="input-wrap with-ossetian-key">{{ icon('pencil') }}<input id="guess-input" name="answer" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80" placeholder="Напиши слово по-осетински" aria-describedby="guess-feedback"><button type="button" class="ossetian-key" data-ossetian-target="guess-input" aria-label="Вставить букву ӕ в ответ" title="Вставить букву ӕ в ответ">ӕ</button></div>
                       <button id="guess-submit" type="submit" class="btn primary">{{ icon('arrow') }} Ответить</button>
                     </div>
                   </form>
                   <p id="guess-feedback" class="field-hint" role="status"></p>
-                  <div class="hints-row">
-                    <button id="request-hint" type="button" class="btn secondary">{{ icon('book') }} Подсказка · <span id="hints-left">3</span></button>
-                  </div>
-                  <ul id="hint-list" class="hint-list" aria-label="Мои подсказки" aria-live="polite"></ul>
                 </div>
               </div>
               <aside class="game-side" tabindex="0" aria-label="Очки и чат раунда">
@@ -179,7 +178,7 @@
     <p class="eyebrow"><span></span> Памятка игрока</p>
     <h2 id="rules-title">Как играть</h2>
     <ol class="rules-list"><li><strong>Собери компанию</strong><p>Создай комнату или введи код, которым поделились друзья.</p></li><li><strong>Показывай рисунком</strong><p>В матче художник будет изображать слово без букв и подсказок голосом.</p></li><li><strong>Угадай слово</strong><p>Остальные постараются назвать его по-осетински.</p></li></ol>
-    <p class="rules-note">Уже доступны комнаты, выбор слова, таймер, подсказки, чат ответов и повторный матч. Поле для рисования подключится в следующей версии.</p>
+    <p class="rules-note">Доступны общий рисунок, выбор слова, таймер, чат ответов и повторный матч.</p>
   </div>
 </dialog>
 </body>

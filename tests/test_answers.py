@@ -106,7 +106,8 @@ class AnswerStoreTests(unittest.TestCase):
         self.assertNotIn("word", started.state)
         self.assertNotIn("answers", started.state)
         self.assertNotIn("options", started.state)
-        self.assertEqual(set(started.word_options["options"][0]), {"id", "word"})
+        self.assertEqual(set(started.word_options["options"][0]), {"id", "word", "translationRu"})
+        self.assertNotIn("translationRu", started.state)
 
         first = store.guess("guest0", {"answer": "гӕды"})
         for key in ("word", "answers", "options"):

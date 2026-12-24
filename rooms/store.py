@@ -95,6 +95,11 @@ class WordOption:
     def public(self):
         return {"id": self.id, "word": self.word}
 
+    def artist_option(self):
+        """For the artist's private option event and resume ACK only."""
+        translation = self.translation_ru.strip() if isinstance(self.translation_ru, str) else ""
+        return {**self.public(), "translationRu": translation or None}
+
 
 def hint_text(option, index):
     """One of three progressive hints; never expose teacher notes."""
@@ -436,7 +441,7 @@ class RoomStore:
             "code": room.code,
             "round": room.round,
             "roundId": room.round_id,
-            "options": [option.public() for option in room.options],
+            "options": [option.artist_option() for option in room.options],
             "chosenId": room.chosen.id if room.chosen else None,
         }
         return payload, artist.sid

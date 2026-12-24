@@ -53,7 +53,7 @@ class GamePageTests(unittest.TestCase):
         scripts = self.page.nodes("script")
         self.assertEqual(
             [urlsplit(s["src"]).path.rsplit("/", 1)[-1] for s in scripts],
-            ["socket.io.min.js", "ru.js", "canvas.js", "network.js", "game.js"],
+            ["socket.io.min.js", "ru.js", "canvas.js", "network.js", "game.js", "ossetian-input.js"],
         )
         self.assertTrue(all("defer" in s for s in scripts))
         urls = {s["src"] for s in scripts}
@@ -79,17 +79,33 @@ class GamePageTests(unittest.TestCase):
             }
         self.assertTrue(all(urlsplit(e["href"]).fragment in symbols for e in uses))
 
-    def test_game_screen_exposes_choice_timer_hints_chat_scores_and_rematch(self):
+    def test_game_screen_exposes_choice_timer_chat_scores_and_rematch_without_hint_ui(self):
         ids = {e["id"] for _, e in self.page.elements if "id" in e}
         for element_id in (
             "choice-panel", "word-options", "artist-word", "timer",
-            "guess-form", "guess-input", "request-hint", "hint-list",
+            "guess-form", "guess-input", "guess-submit",
             "score-list", "chat-log", "results-list", "rematch",
             "portal-result", "portal-login-form", "portal-login",
             "portal-password", "portal-result-status", "retry-result",
         ):
             with self.subTest(element_id=element_id):
                 self.assertIn(element_id, ids)
+
+    def test_ossetian_insert_controls_are_only_on_name_and_guess(self):
+        buttons = [e for e in self.page.nodes("button") if "data-ossetian-target" in e]
+        self.assertEqual(len(buttons), 2)
+        self.assertEqual({e["data-ossetian-target"] for e in buttons},
+                         {"player-name", "guess-input"})
+        self.assertTrue(all(e.get("type") == "button" and e.get("aria-label") for e in buttons))
+        self.assertTrue(all("ӕ" in e["aria-label"] and "æ" not in e["aria-label"]
+                            for e in buttons))
+
+    def test_guessing_has_no_hint_button_panel_or_counter(self):
+        ids = {e["id"] for _, e in self.page.elements if "id" in e}
+        self.assertTrue({"request-hint", "hint-list", "hints-left"}.isdisjoint(ids))
+        self.assertFalse(any("hints-row" in e.get("class", "").split()
+                             or "hint-list" in e.get("class", "").split()
+                             for _, e in self.page.elements))
 
     def test_canvas_template_contains_real_paper_and_private_tools(self):
         papers = [e for e in self.page.nodes("canvas") if "data-paper" in e]

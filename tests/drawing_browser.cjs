@@ -82,7 +82,10 @@ async function noSecret(p,word){
       }
       const option=artist.locator("#word-options button").first(), word=(await option.innerText()).trim();roundWords.push(word);
       await option.click();await visible(artist,"#artist-word");await visible(artist,tools);
-      for(const p of spectators){assert.ok(await p.locator(tools).isHidden());await noSecret(p,word);}
+      for(const p of spectators){
+        assert.ok(await p.locator(tools).isHidden());await noSecret(p,word);
+        assert.equal(await p.locator("#request-hint,#hint-list,#hints-left,.hints-row,.hint-list").count(),0);
+      }
       await Promise.all(pages.map(p=>pixel(p,.5,.5,false)));
       const touch=artistIndex===1;
       await line(artist,touch,.15,.25,.85,.25);
@@ -91,11 +94,11 @@ async function noSecret(p,word){
         // A viewer may gesture but cannot write.
         await line(viewer,false,.2,.6,.8,.6);
         await Promise.all(pages.map(p=>pixel(p,.5,.6,false)));
-        // Restoring both artist and viewer must reproduce ink, role and private state.
-        await guest.locator("#request-hint").click();await guest.waitForFunction(()=>document.querySelectorAll("#hint-list li").length===1);
-        const hint=await guest.locator("#hint-list").innerText();
-        await refresh(guest);await pixel(guest,.5,.25,true);assert.equal(await guest.locator("#hint-list").innerText(),hint);await noSecret(guest,word);
-        assert.equal(await pages[3].locator("#hint-list li").count(),0);
+        // Restoring both artist and viewer must reproduce ink and role. The guessing UI
+        // intentionally has no hint action, including after reload of a portal guest.
+        await refresh(guest);await pixel(guest,.5,.25,true);await noSecret(guest,word);
+        assert.equal(await guest.locator("#request-hint,#hint-list,#hints-left,.hints-row,.hint-list").count(),0);
+        assert.equal(await pages[3].locator("#request-hint,#hint-list,#hints-left").count(),0);
         await refresh(artist);await pixel(artist,.5,.25,true);assert.equal((await artist.locator("#artist-word").textContent()).trim(),word);await visible(artist,tools);
         for(const [w,h] of [[320,568],[360,640],[568,320],[768,1024],[1280,720]]){
           await artist.setViewportSize({width:w,height:h});await pixel(artist,.5,.25,true);
@@ -125,12 +128,12 @@ async function noSecret(p,word){
     for(const p of pages){await visible(p,"#screen-results");assert.deepEqual(await p.locator("#results-list .score-value").allTextContents(),["6","6","6","6"]);}
     await visible(guest,"#portal-login-form");
     await guest.locator("#portal-login").fill("guest_login");await guest.locator("#portal-password").fill("good");await guest.locator("#portal-login-submit").click();
-    await guest.waitForFunction(()=>document.querySelector("#portal-result-status").textContent.includes("Результат сохранён на портале: 8"));
+    await guest.waitForFunction(()=>document.querySelector("#portal-result-status").textContent.includes("Результат сохранён на портале: 9"));
     const posts=await (await guest.request.get(base+"/__drawing_fixture/points")).json();
-    assert.equal(posts.length,3);assert.deepEqual(posts.map(x=>x.body.points),[2,3,3]);assert.ok(posts.every(x=>x.path==="/api/sessions/guest/points"));
+    assert.equal(posts.length,3);assert.deepEqual(posts.map(x=>x.body.points),[3,3,3]);assert.ok(posts.every(x=>x.path==="/api/sessions/guest/points"));
     await guest.reload();await guest.waitForFunction(()=>document.querySelector("#player-name").value==="Алан");
     assert.equal((await(await guest.request.get(base+"/__drawing_fixture/points")).json()).length,3);
-    assert.deepEqual(errors,[]);console.log("PASS drawing/recovery/portal",JSON.stringify(evidence),"; four players, choosing/artist/viewer/guessed reload, mouse+CDP touch, private hints, eraser/clear, four scores 6, guest 8 without duplicate");
+    assert.deepEqual(errors,[]);console.log("PASS drawing/recovery/portal",JSON.stringify(evidence),"; four players, choosing/artist/viewer/guessed reload, mouse+CDP touch, no hint UI before/after reload, eraser/clear, four scores 6, guest 9 (3 per correct guess) without duplicate");
   }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});
 function nGuard(n){return n}

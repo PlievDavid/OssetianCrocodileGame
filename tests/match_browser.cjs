@@ -17,7 +17,7 @@ module.exports = async function matchChecks({context, create, join, ready}) {
     }
 
     async function choose(artist) {
-      const first = artist.locator("#word-options button").first();
+      const first = artist.locator("#word-options .word-option").first();
       const word = await first.textContent(); await first.click(); return word;
     }
     async function guess(page, word) {
@@ -26,8 +26,8 @@ module.exports = async function matchChecks({context, create, join, ready}) {
       await input.fill(word); await input.press("Enter");
     }
     await host.locator("#start-game").click();
-    await host.locator("#word-options button").first().waitFor();
-    await fitsMatch(host, ["#timer","#word-options button:first-child","#word-options button:last-child","#leave-game"], "choice");
+    await host.locator("#word-options .word-option").first().waitFor();
+    await fitsMatch(host, ["#timer","#word-options > .word-option:first-child, #word-options > .artist-option-card:first-child .word-option","#word-options > .word-option:last-child, #word-options > .artist-option-card:last-child .word-option","#leave-game"], "choice");
     const word = await choose(host);
     for (const p of [leaving, second, third]) await ready(p, "#guess-input");
     // Each tab receives the phase change separately; reading before the artist's event races its previous 15s clock.
@@ -38,7 +38,7 @@ module.exports = async function matchChecks({context, create, join, ready}) {
     assert.ok(counts.every((t) => t > 80 && t <= 90), "90s phase on skewed clocks: " + counts);
     assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, "same phase time: " + counts);
 
-    await fitsMatch(second, ["#timer","#guess-input","#guess-submit","#request-hint","#leave-game"], "guess");
+    await fitsMatch(second, ["#timer","#guess-input","#guess-submit","#leave-game"], "guess");
     await guess(second, "неверно");
     await second.waitForFunction(() => document.getElementById("guess-feedback").textContent.includes("Неверно"));
     assert.equal(await second.evaluate(() => document.activeElement.id), "guess-input");

@@ -44,7 +44,7 @@ h1 em { font-style:normal; color:var(--gold) }
 .ornament { height:13px; border-bottom:2px solid var(--ink); background-color:#a7be90; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='12' viewBox='0 0 40 12'%3E%3Cpath d='m0 6 9-5 9 5-9 5Zm20 0 9-5 9 5-9 5Z' fill='none' stroke='%233c654c' stroke-width='1.55'/%3E%3Cpath d='m6 6 3-1.7L12 6 9 7.7Zm20 0 3-1.7L32 6l-3 1.7Z' fill='%23fbdb79'/%3E%3C/svg%3E") }
 .card-inner,.dialog-body { padding:clamp(23px,2.7vw,40px) }
 .eyebrow { gap:7px; color:#527052; margin-bottom:7px }
-.eyebrow span { width:19px; height:2px; background:#678454 }
+.eyebrow > span:first-child { width:19px; height:2px; background:#678454; flex:none }
 h2 { font-weight:900; font-size:clamp(1.9rem,3vw,2.6rem); line-height:1.05; letter-spacing:-.048em; overflow-wrap:anywhere }
 .intro { color:#506354; margin:11px 0 23px; max-width:43ch; font-size:.96rem }
 label { font-weight:700; font-size:.87rem }
@@ -245,11 +245,6 @@ dialog::backdrop { background:#142f26a6 }
 .guess-row .input-wrap { margin-top:0 }
 .guess-row .btn { width:auto; min-width:118px; flex:none; padding-inline:15px }
 .guess-row .btn .icon:last-child { width:18px }
-.hints-row { margin-top:4px }
-.hints-row .btn { width:auto; min-height:40px; margin-top:0; padding:7px 12px; font-size:.87rem }
-.hint-list { list-style:none; padding:0; margin:9px 0 0; display:grid; gap:5px }
-.hint-item { display:flex; gap:6px; padding:6px 9px; border-radius:9px; background:#e7efda; font-size:.85rem }
-.hint-item b { color:#416148 }
 .score-list { list-style:none; padding:0; margin:0; display:grid; gap:4px }
 .score-row { display:flex; align-items:center; gap:8px; min-width:0; padding:5px 0; border-bottom:1px solid #e4e4d3; font-size:.9rem; font-weight:650 }
 .score-row .player-name { flex:1 }
@@ -357,7 +352,6 @@ dialog::backdrop { background:#142f26a6 }
   .guess-row .input-wrap { min-height:40px; padding-inline:6px }
   .guess-row input:not([type=radio]) { height:38px }
   .guess-row .btn { width:auto; min-width:0; min-height:40px; padding:3px 8px; font-size:.88rem }
-  .hint-list { margin-top:4px }
   #guess-feedback:empty { display:none }
   #guess-feedback { margin:3px 0 }
   #leave-game { align-self:start; margin:0; min-height:38px }
@@ -586,7 +580,7 @@ dialog::backdrop { background:#142f26a6 }
   .game-main:has(.croc-canvas) .guess-row .input-wrap { min-height:34px }
   .game-main:has(.croc-canvas) .guess-row input:not([type=radio]) { height:32px }
   .game-main:has(.croc-canvas) .guess-row .btn { min-height:33px; width:100% }
-  .game-main:has(.croc-canvas) .hints-row .btn { min-height:34px; max-width:100%; padding:4px 5px; font-size:.79rem }
+
 }
 @media (max-width:33.99rem) and (min-height:31rem) {
   .game-layout:has(.croc-canvas) { grid-template-rows:minmax(0,2.6fr) minmax(6rem,1fr) }
@@ -594,5 +588,48 @@ dialog::backdrop { background:#142f26a6 }
 @media (min-width:961px) and (height > 36rem) {
   .game-main:has(.croc-canvas) { gap:8px }
   .game-main:has(.croc-canvas) #guess-panel { padding:7px 12px }
-  .game-main:has(.croc-canvas) :is(#guess-feedback,.hint-list):empty { display:none }
+  .game-main:has(.croc-canvas) #guess-feedback:empty { display:none }
+}
+
+/* The round number is text, not the decorative horizontal rule in .eyebrow.
+   Use the active round for the game itself, not a second illustration panel. */
+#round-number { color:inherit; font:inherit; line-height:inherit; flex:none; white-space:nowrap }
+.table[data-view=game] .poster-art { display:none }
+@media (min-width:64rem) and (min-height:40rem) {
+  .shell:has(.table[data-view=game]) { width:min(1360px,calc(100% - 32px)); padding:0 }
+  .shell:has(.table[data-view=game]) > .topbar { height:54px }
+  .shell:has(.table[data-view=game]) > footer { height:28px }
+  .table[data-view=game] { grid-template-columns:minmax(0,1fr) }
+  .table[data-view=game] .poster { display:none }
+  .table[data-view=game] .play-surface { padding:10px 12px; align-items:stretch }
+  .table[data-view=game] .card-inner { padding:12px 16px }
+  .table[data-view=game] .game-head { margin-bottom:9px; align-items:center }
+  .table[data-view=game] .game-head h2 { font-size:clamp(1.7rem,2.4vw,2.4rem) }
+  .table[data-view=game] .game-head .intro { margin-top:4px }
+  .table[data-view=game] .game-layout { grid-template-columns:minmax(0,1fr) minmax(210px,.34fr); gap:16px }
+  .table[data-view=game] .game-main { gap:8px; padding:2px }
+  .table[data-view=game] #leave-game { align-self:start; margin:0; min-height:38px }
+  .table[data-view=game] #portal-result { max-height:12dvh; min-height:3rem }
+  .table[data-view=game] .game-main .croc-canvas { gap:4px 12px; align-items:start }
+  .table[data-view=game] .game-main .croc-canvas__frame { width:min(100%,66dvh,590px) }
+  /* The board and full-size controls are side by side on desktop. Unlike
+     the old vertically stacked toolbar, the 20 buttons stay in the viewport. */
+  .table[data-view=game] .croc-canvas:has(.croc-canvas__tools:not([hidden])) { grid-template-columns:minmax(0,1fr) 16.25rem }
+  .table[data-view=game] .croc-canvas:has(.croc-canvas__tools:not([hidden])) .croc-canvas__frame { grid-area:1/1 }
+  .table[data-view=game] .croc-canvas:has(.croc-canvas__tools:not([hidden])) .croc-canvas__status { grid-area:2/1 }
+  .table[data-view=game] .croc-canvas:has(.croc-canvas__tools:not([hidden])) .croc-canvas__tools { grid-area:1/2/3/3; padding:8px; gap:7px }
+  .table[data-view=game] .game-main:has(#guess-panel:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) 16.25rem; align-items:start; align-content:start; gap:8px 12px }
+  .table[data-view=game] .game-main:has(#guess-panel:not([hidden])) .croc-canvas { grid-area:1/1 }
+  .table[data-view=game] .game-main:has(#guess-panel:not([hidden])) #guess-panel { grid-area:1/2; padding:10px 12px }
+  .table[data-view=game] .game-main:has(#guess-panel:not([hidden])) .guess-row { grid-template-columns:minmax(0,1fr); gap:8px }
+  .table[data-view=game] .game-main:has(#guess-panel:not([hidden])) .guess-row .btn { width:100% }
+  .table[data-view=game] .game-main:has(#choosing-wait:not([hidden])) #choosing-wait { grid-area:1/1/2/-1 }
+  .table[data-view=game] .game-main:has(#choosing-wait:not([hidden])) .croc-canvas { grid-area:2/1 }
+  .table[data-view=game] .game-main:has(#choosing-wait:not([hidden])) #guess-panel { grid-area:2/2 }
+  .table[data-view=game] .game-main:has(#choice-panel:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.08fr); align-content:start; align-items:start; gap:12px }
+  .table[data-view=game] .game-main:has(#choice-panel:not([hidden])) .croc-canvas { grid-area:1/1 }
+  .table[data-view=game] .game-main:has(#choice-panel:not([hidden])) #choice-panel { grid-area:1/2 }
+  /* A previous portal receipt is an independently scrollable region. Make
+     the paper slightly shorter while it is shown, so the active tools remain. */
+  .table[data-view=game]:has(#portal-result:not([hidden])) .game-main .croc-canvas__frame { width:min(100%,53dvh,520px) }
 }

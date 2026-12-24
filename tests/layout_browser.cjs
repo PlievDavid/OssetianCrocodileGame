@@ -16,6 +16,13 @@ const mustFit=[];
 const shot=process.env.CROCODILE_LAYOUT_SHOTS==='1';
 async function snapshot(page,label,initial,reachable=initial) {
   const original=page.viewportSize();
+  // Insertion keys are part of the corresponding input's layout, when present.
+  for(const [input,key] of [['#player-name','[data-ossetian-target="player-name"]'],['#guess-input','[data-ossetian-target="guess-input"]']]){
+    if(await page.locator(key).count()){
+      if(initial.includes(input)) initial=[...initial,key];
+      if(reachable.includes(input)) reachable=[...reachable,key];
+    }
+  }
   for(const [w,h] of sizes){
     await page.setViewportSize({width:w,height:h});
     await page.evaluate(()=>{
@@ -114,7 +121,7 @@ async function main(){
     members.push({ctx,p});return p;
   }
   async function choose(artist){
-    const opt=artist.locator('#word-options button').first(); await opt.waitFor();const word=(await opt.innerText()).trim(); await opt.click();return word;
+    const opt=artist.locator('#word-options .word-option').first(); await opt.waitFor();const word=(await opt.innerText()).trim(); await opt.click();return word;
   }
   async function guess(p,word){ const input=p.locator('#guess-input'); await p.waitForFunction(()=>!document.querySelector('#guess-input').disabled&&!document.querySelector('#guess-panel').hidden); await input.fill(word);await input.press('Enter'); }
   async function join(p,code){await p.locator('#open-join').click();await p.locator('#room-code-input').fill(code);await p.locator('#join-submit').click();await p.locator('#screen-lobby').waitFor();}
@@ -131,16 +138,16 @@ async function main(){
     await a.waitForFunction(()=>document.querySelectorAll('#player-list li').length===8);
     await snapshot(a,'lobby8',['#copy-code','#player-list','#start-game','#leave-room'],['#player-list li:first-child','#player-list li:last-child','#copy-code','#start-game','#leave-room']);
     await a.locator('#start-game').click();
-    await a.locator('#word-options button').first().waitFor();
-    await snapshot(a,'choose-artist',['#timer','#word-options button:first-child','#word-options button:last-child','#leave-game']);
-    await snapshot(g,'choose-guesser',['#timer','#guess-input','#guess-submit','#request-hint','#leave-game']);
+    await a.locator('#word-options .word-option').first().waitFor();
+    await snapshot(a,'choose-artist',['#timer','#word-options > .word-option:first-child, #word-options > .artist-option-card:first-child .word-option','#word-options > .word-option:last-child, #word-options > .artist-option-card:last-child .word-option','#leave-game']);
+    await snapshot(g,'choose-guesser',['#timer','#guess-input','#guess-submit','#leave-game']);
     const first=await choose(a);
     // On the integrated drawing build (not the baseline placeholder), verify the
     // real artist controls and board. Never synthesize drawing DOM to pass QA.
     if(await a.locator('[data-croc-canvas]').count()){
       await a.locator('[data-tools]').waitFor();
       await snapshot(a,'drawing-artist',['#timer','#word-current','[data-paper]','#leave-game'],['[data-paper]','[data-tool="brush"]','[data-tool="eraser"]','[data-color]:first-child','[data-color]:last-child','[data-width]:first-child','[data-width]:last-child','[data-clear]','#leave-game']);
-      await snapshot(g,'drawing-observer',['#timer','#guess-input','#guess-submit','[data-paper]','#leave-game'],['[data-paper]','#guess-input','#guess-submit','#request-hint','#leave-game']);
+      await snapshot(g,'drawing-observer',['#timer','#guess-input','#guess-submit','[data-paper]','#leave-game'],['[data-paper]','#guess-input','#guess-submit','#leave-game']);
       const original=a.viewportSize();
       for(const [w,h] of sizes){
         await a.setViewportSize({width:w,height:h});
@@ -163,7 +170,7 @@ async function main(){
       await b.waitForTimeout(300);
     }
     await g.waitForFunction(()=>document.querySelectorAll('#chat-log li').length>=12);
-    await snapshot(g,'long-chat-guesser',['#timer','#guess-input','#guess-submit','#request-hint','#leave-game'],['#guess-input','#guess-submit','#request-hint','#score-list li:first-child','#score-list li:last-child','#chat-log li:first-child','#chat-log li:last-child','#leave-game']);
+    await snapshot(g,'long-chat-guesser',['#timer','#guess-input','#guess-submit','#leave-game'],['#guess-input','#guess-submit','#score-list li:first-child','#score-list li:last-child','#chat-log li:first-child','#chat-log li:last-child','#leave-game']);
     await snapshot(a,'long-chat-artist',['#timer','#word-current','#leave-game'],['#word-current','#score-list li:last-child','#chat-log li:last-child','#leave-game']);
     for(const {p} of members.slice(1)) await guess(p,first);
     // Continue an actual 8-player game. Every participant becomes the artist once.
@@ -175,7 +182,7 @@ async function main(){
     await snapshot(a,'results8-host',['#rematch','#leave-results'],['#results-list li:first-child','#results-list li:last-child','#rematch','#leave-results']);
     await snapshot(g,'guest-results-login',['#leave-results','#portal-result-title'],['#results-list li:first-child','#results-list li:last-child','#leave-results','#portal-login','#portal-password','#portal-login-submit']);
     await a.locator('#rematch').click();await g.locator('#screen-game').waitFor();
-    await snapshot(g,'rematch-pending-receipt',['#timer','#leave-game','#portal-result-title'],['#guess-input','#guess-submit','#request-hint','#leave-game','#portal-login-submit']);
+    await snapshot(g,'rematch-pending-receipt',['#timer','#leave-game','#portal-result-title'],['#guess-input','#guess-submit','#leave-game','#portal-login-submit']);
     await g.locator('#leave-game').click();await g.locator('#screen-home').waitFor();
     await snapshot(g,'home-pending-login',['#player-name','#open-create','#open-join','#open-rules','#portal-result-title'],['#player-name','#open-create','#open-join','#open-rules','#portal-login','#portal-password','#portal-login-submit']);
     await g.locator('#open-create').click();await g.waitForFunction(()=>!document.querySelector('#create-submit').disabled);await g.locator('#create-submit').click();await g.locator('#screen-lobby').waitFor();

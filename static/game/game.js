@@ -30,7 +30,7 @@
   const canvasNet = window.CrocCanvasNetwork.create({widget:canvas, getSocket:()=>socket, notify:say});
   let topics = null, fetching = null, selectedTopic = null, bannerKind = "";
   let round = null, wordOptions = null, chosenWord = null, selfGuessedRound = null;
-  let hintsLeft = 3, hints = [], guessFeedback = "";
+  let guessFeedback = "";
   let chatMessages = [], gameOver = null, phaseClock = null;
   const portalHistory = new Map();
   let lastSavedResult = null;
@@ -98,7 +98,6 @@
     // While an ACK is pending keep typing available, but don't submit twice.
     if (guessInput) guessInput.disabled = !canType;
     byId("guess-submit").disabled = !canType || locked || !guessInput?.value.trim();
-    byId("request-hint").disabled = !canType || locked || hintsLeft <= 0;
     document.querySelectorAll("#word-options button").forEach((b) => {
       b.disabled = !online || locked || !open || phase !== "choosing";
     });
@@ -336,28 +335,55 @@
     guessFeedback = text || "";
     const el = byId("guess-feedback"); if (el) el.textContent = guessFeedback;
   }
-  function renderHints() {
-    byId("hints-left").textContent = String(hintsLeft);
-    const list = byId("hint-list"); list.replaceChildren();
-    for (const hint of hints) {
-      const row = document.createElement("li"); row.className = "hint-item";
-      const mark = document.createElement("b"); mark.textContent = hint.index + ".";
-      row.append(mark, document.createTextNode(hint.text)); list.append(row);
+  // Keep the focused option and its opened translation while room_state updates.
+  let renderedWordOptions = null;
+  function renderWordOptions(visible) {
+    const box = byId("word-options");
+    const source = visible && isArtist() ? wordOptions : null;
+    if (renderedWordOptions === source) return;
+    renderedWordOptions = source;
+    box.replaceChildren();
+    if (!source) return;
+
+    function reveal(details) {
+      for (const opened of box.querySelectorAll("details[open]")) {
+        if (opened !== details) opened.open = false;
+      }
     }
-  }
-  function renderWordOptions() {
-    const box = byId("word-options"); box.replaceChildren();
-    if (!wordOptions) return;
-    for (const option of wordOptions.options) {
+
+    for (const [index, option] of source.options.entries()) {
+      const card = document.createElement("div"); card.className = "artist-option-card";
       const button = document.createElement("button"); button.type = "button"; button.className = "word-option";
       button.textContent = option.word;
-      if (wordOptions.chosenId != null && String(wordOptions.chosenId) === String(option.id)) button.classList.add("chosen");
+      if (source.chosenId != null && String(source.chosenId) === String(option.id)) button.classList.add("chosen");
+
+      const details = document.createElement("details"); details.className = "artist-translation";
+      const summary = document.createElement("summary");
+      summary.textContent = "Перевод"; summary.setAttribute("aria-label", "Перевод: " + option.word);
+      const translation = document.createElement("p"); translation.className = "artist-translation-text";
+      translation.id = "artist-translation-" + index;
+      const translated = typeof option.translationRu === "string" ? option.translationRu.trim() : "";
+      translation.textContent = translated || "Перевод не указан";
+      button.setAttribute("aria-describedby", translation.id);
+      details.append(summary, translation);
+
+      const showTranslation = () => { reveal(details); details.open = true; };
+      // Mouse and keyboard can inspect the option without performing its action.
+      // Touch users open the independent native disclosure (summary), not the word.
+      button.addEventListener("pointerenter", (event) => {
+        if (event.pointerType === "mouse" || event.pointerType === "pen") showTranslation();
+      });
+      button.addEventListener("focus", showTranslation);
+      summary.addEventListener("click", () => { if (!details.open) reveal(details); });
       button.addEventListener("click", () => chooseWord(option.id));
-      box.append(button);
+      card.append(button, details); box.append(card);
     }
   }
   function renderGame() {
-    if (!room || !playerId || room.status !== "playing") return;
+    if (!room || !playerId || room.status !== "playing") {
+      renderWordOptions(false);
+      return;
+    }
     const rid = room.roundId || round?.roundId;
     if (!round || (rid && round.roundId !== rid)) {
       round = {round: room.round, roundId: rid, artistId: room.artistId, phase: room.phase, endsAt: room.endsAt};
@@ -376,12 +402,11 @@
     byId("game-round-info").textContent = "Раунд " + room.round + " из " + room.players.length;
     byId("role-hint").textContent = choosing
       ? (artistIsMe ? "Выбери одно из трёх слов — остальные его не видят." : "Художник выбирает слово. Приготовься угадывать.")
-      : (artistIsMe ? "Твоё слово ниже. Игроки пишут ответы в чате." : "Введи слово по-осетински. Можно взять до трёх подсказок.");
+      : (artistIsMe ? "Твоё слово ниже. Игроки пишут ответы в чате." : "Смотри на рисунок и введи слово по-осетински.");
 
     const choicePanel = byId("choice-panel");
     choicePanel.hidden = !(artistIsMe && choosing && hasOptions && !chosenWord);
-    if (!choicePanel.hidden) renderWordOptions();
-    else byId("word-options").replaceChildren();
+    renderWordOptions(!choicePanel.hidden);
     const current = byId("word-current");
     current.hidden = !(artistIsMe && (phase === "guessing" || activeWord));
     byId("artist-word").textContent = current.hidden ? "" : activeWord || "…";
@@ -389,7 +414,6 @@
     byId("guess-panel").hidden = artistIsMe;
 
     updateGuessFeedback(guessFeedback);
-    renderHints();
     renderScoreList(byId("score-list"));
     renderChat();
     updateTimer();
@@ -442,12 +466,12 @@
   }
   function resetGameState() {
     phaseClock = null; round = null; wordOptions = null; chosenWord = null; selfGuessedRound = null;
-    canvasNet.reset(); byId("artist-word").textContent = ""; byId("word-options").replaceChildren();
-    hintsLeft = 3; hints = []; guessFeedback = ""; chatMessages = []; gameOver = null;
+    canvasNet.reset(); byId("artist-word").textContent = ""; renderWordOptions(false);
+    guessFeedback = ""; chatMessages = []; gameOver = null;
     portalResultState = null; setPortalLoginError("");
     const input = byId("guess-input"); if (input) input.value = "";
     const password = byId("portal-password"); if (password) password.value = "";
-    renderHints(); renderChat(); updateGuessFeedback("");
+    renderChat(); updateGuessFeedback("");
   }
   function clearPending() {
     if (pending) clearTimeout(pending.timer);
@@ -558,8 +582,6 @@
           wordOptions = ack.wordOptions?.roundId === room.roundId ? ack.wordOptions : null;
           chosenWord = ack.chosenWord?.roundId === room.roundId ? ack.chosenWord.word : null;
         } else {
-          hints = Array.isArray(ack.hints) ? ack.hints : [];
-          hintsLeft = Math.max(0, 3-hints.length);
           selfGuessedRound = ack.guessed ? room.roundId : null;
           guessFeedback = ack.guessed ? "Ты уже отгадал слово в этом раунде." : "";
         }
@@ -572,7 +594,7 @@
       setConnection("online", msg.online); say();
       // The server joins the socket room before returning the private snapshot.
       // Replay new events; an echoed round_started / older state must not erase
-      // private hints or the recovered drawing.
+      // the private artist choice, the guessed state or the recovered drawing.
       for (const [event, fn, data] of task.events) {
         if (event === "round_started" && data?.roundId === snapshot.roundId) continue;
         if (event === "room_state" && data?.serverNow != null &&
@@ -625,9 +647,14 @@
       if (pending?.event === "leave_room") return;
       const previousRound = currentRoundId();
       room = s; observePhaseClock(s);
+      if (s.status !== "playing") {
+        wordOptions = chosenWord = null;
+        byId("artist-word").textContent = "";
+        renderWordOptions(false);
+      }
       if (s.status === "playing" && previousRound && previousRound !== s.roundId) {
         wordOptions = chosenWord = selfGuessedRound = null;
-        hints = []; hintsLeft = 3; guessFeedback = "";
+        guessFeedback = "";
       }
       if (deferredToken && playerId) {saveResume({code:s.code,resumeToken:deferredToken}); deferredToken = null;}
       if (s.status === "playing") {
@@ -647,7 +674,7 @@
       byId("guess-input").value = "";
       round = {round: payload.round, roundId: payload.roundId, artistId: payload.artistId, phase: payload.phase || "choosing", endsAt: payload.endsAt};
       wordOptions = null; chosenWord = null; selfGuessedRound = null;
-      hintsLeft = 3; hints = []; guessFeedback = ""; updateGuessFeedback("");
+      guessFeedback = ""; updateGuessFeedback("");
       if (payload.round === 1) {
         chatMessages = []; gameOver = null;
         for (const [k,r] of portalHistory) {
@@ -660,7 +687,6 @@
       }
       const artist = room?.players.find((p) => p.id === payload.artistId);
       addChat({kind: "system", text: "Раунд " + payload.round + ". Рисует " + (artist?.name || "…") + "."});
-      renderHints();
       show("game"); renderGame();
     });
     gameEvent("word_options", (payload) => {
@@ -680,12 +706,6 @@
       canvasNet.context({id:currentRoundId(),active:false,canDraw:false,isOnline:online});
       if (payload.word) addChat({kind: "system", text: "Раунд " + payload.round + " завершён. Слово: " + payload.word + "."});
       if (payload.reason === "timeout") addChat({kind: "system", text: "Время вышло."});
-    });
-    gameEvent("hint", (payload) => {
-      if (!payload || (payload.roundId && payload.roundId !== currentRoundId()) || isArtist()) return;
-      hintsLeft = typeof payload.remaining === "number" ? payload.remaining : hintsLeft;
-      if (!hints.some(item => item.index === payload.index)) hints = [...hints, payload];
-      renderHints(); renderGame();
     });
     gameEvent("guess_result", (payload) => {
       if (!payload) return;
@@ -723,7 +743,8 @@
     });
     gameEvent("game_over", (payload) => {
       if (!payload || !Array.isArray(payload.players)) return;
-      gameOver = payload; round = null;
+      gameOver = payload; round = null; wordOptions = chosenWord = null;
+      byId("artist-word").textContent = ""; renderWordOptions(false);
       portalResultState = null; setPortalLoginError("");
       if (room) room = {...room, status: "lobby"};
       show("results"); renderResults();
@@ -763,14 +784,6 @@
     command("guess", {answer, roundId: currentRoundId()});
   });
   byId("guess-input").addEventListener("input", () => syncButtons());
-  byId("request-hint").addEventListener("click", () => {
-    if (!currentRoundId() || currentPhase() !== "guessing" || isArtist() || pending) return;
-    command("request_hint", {roundId: currentRoundId()}, (ack) => {
-      if (ack.ok && typeof ack.remaining === "number") {
-        hintsLeft = ack.remaining; renderHints(); renderGame();
-      }
-    });
-  });
   byId("portal-login-form").addEventListener("submit", (e) => {
     e.preventDefault();
     if (pending) return;
