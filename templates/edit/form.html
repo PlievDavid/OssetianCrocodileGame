@@ -1,0 +1,15 @@
+{% extends "edit/base.html" %}{% block content %}
+<p>Добавьте слово в существующую тему. Новая миссия попадёт в выборку игры без перезапуска.</p>
+{% for message in get_flashed_messages() %}<p role="status" class="notice">{{ message }}</p>{% endfor %}
+{% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Тема<select name="topic" required>{% for t in topics %}<option value="{{ t.id }}" {% if values.get('topic') == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+<label>Название для игрока<input name="title" value="{{ values.get('title','') }}" maxlength="160" placeholder="Например, Животные № 11" required></label>
+<p class="hint">Используйте нейтральное название: не подсказывайте ответ.</p>
+<label>Осетинское слово<input name="word" value="{{ values.get('word','') }}" maxlength="80" required></label>
+<label>Русский перевод<input name="translation" value="{{ values.get('translation','') }}" maxlength="160" required></label>
+<label>Другие допустимые ответы <small>(необязательно, по одному в строке)</small><textarea name="answers" rows="2" maxlength="1000">{{ values.get('answers','') }}</textarea></label>
+<label>Описание для учителя<input name="description" value="{{ values.get('description','') }}" maxlength="1000" required></label>
+<div class="actions"><button type="submit">Добавить миссию</button><a href="{{ url_for('missions_json') }}" download>Скачать missions.json</a></div>
+</form>
+<p class="hint">В файл входят номер, название и описание. Слова и допустимые ответы как отдельные поля не выгружаются.</p>{% endblock %}
